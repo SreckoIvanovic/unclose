@@ -12,11 +12,13 @@ public enum RestoreOutcome { Done, FileGone, ProgramGone, Failed }
 /// <param name="Missing">What could not be found any more.</param>
 public sealed record RestoreResult(RestoreOutcome Outcome, IntPtr Window = default, string? Missing = null);
 
-/// <summary>Opens closed things again and puts them where they were. Works on its own thread, one item at a time.</summary>
-public sealed class Restorer : IDisposable
+/// <summary>Opens closed things again and puts them where they were. Works on its own thread.</summary>
+/// <param name="beforeKeys">Called before Ctrl+Shift+T is sent to a browser, so that our own shortcut does not catch it.</param>
+public sealed class Restorer(Action beforeKeys) : IDisposable
 {
     private readonly StaThread _thread = new("Restorer");
-    private readonly SemaphoreSlim _oneAtATime = new(1);
+    // Things of the same program come back one after another, so that each finds its own window
+    private readonly Dictionary<string, SemaphoreSlim> _turns = new(StringComparer.OrdinalIgnoreCase);
     private ExplorerSource? _explorer;
     private ExplorerSource Explorer => _explorer ??= new ExplorerSource();
 
@@ -24,7 +26,9 @@ public sealed class Restorer : IDisposable
 
     public Task<RestoreResult> Restore(ClosedItem item) => _thread.Run(async () =>
     {
-        await _oneAtATime.WaitAsync();
+        string program = item.AppId ?? item.ExePath ?? "";
+        if (!_turns.TryGetValue(program, out var turn)) _turns[program] = turn = new SemaphoreSlim(1);
+        await turn.WaitAsync();
         var time = Stopwatch.StartNew();
         try
         {
@@ -43,7 +47,7 @@ public sealed class Restorer : IDisposable
             Log.Error("Reopening " + item.Kind, ex);
             return new RestoreResult(RestoreOutcome.Failed);
         }
-        finally { _oneAtATime.Release(); }
+        finally { turn.Release(); }
     });
 
     // ---- Folders ----
@@ -119,13 +123,17 @@ public sealed class Restorer : IDisposable
         if (item.AppId != null) Activate(item.AppId, arguments);
         else Explorer.Launch(item.ExePath!, arguments, Path.GetDirectoryName(item.ExePath) ?? "");
 
-        // Either a new window, or one that was hidden and is shown again
-        IntPtr window = await Wait(() => Windows(item).Cast<IntPtr?>().FirstOrDefault(h => !before.Contains(h!.Value)), 20000) ?? IntPtr.Zero;
-        // Some programs open a file in a window that is already there
-        if (window == IntPtr.Zero) return new RestoreResult(before.Count > 0 ? RestoreOutcome.Done : RestoreOutcome.Failed, before.FirstOrDefault());
+        // Either a new window, or one that was hidden and is shown again. Some programs open a file in a window that is already there.
+        IntPtr window = await Wait(() => Windows(item).Cast<IntPtr?>().FirstOrDefault(h => !before.Contains(h!.Value) || ShowsDocument(h.Value, item)),
+            before.Count > 0 ? 8000 : 20000) ?? IntPtr.Zero;
+        if (window == IntPtr.Zero && before.Count > 0) window = before.First();
+        if (window == IntPtr.Zero) return new RestoreResult(RestoreOutcome.Failed);
+        if (before.Contains(window)) { BringForward(window); return new RestoreResult(RestoreOutcome.Done, window); }
         if (item.Place != null) await PutBack(window, item, before);
         return new RestoreResult(RestoreOutcome.Done, window);
     }
+
+    private static bool ShowsDocument(IntPtr window, ClosedItem item) => item.Document != null && CommandLine.TitleNames(Win32.Title(window), item.Document);
 
     /// <summary>Programs often place their window themselves shortly after showing it, so ours is applied until it holds.</summary>
     private static async Task PutBack(IntPtr window, ClosedItem item, HashSet<IntPtr> before)
@@ -171,7 +179,43 @@ public sealed class Restorer : IDisposable
 
     // ---- Browsers ----
 
-    private Task<RestoreResult> RestoreBrowser(ClosedItem item) => RestoreProgram(item);
+    /// <summary>
+    /// A browser knows best what was in its window, so it is asked to bring it back itself: with its own Ctrl+Shift+T
+    /// when it still has a window, or with its "restore the last session" switch when it is not running.
+    /// </summary>
+    private async Task<RestoreResult> RestoreBrowser(ClosedItem item)
+    {
+        if (!File.Exists(item.ExePath)) return new RestoreResult(RestoreOutcome.ProgramGone, Missing: item.AppName);
+        var before = Windows(item); // topmost first
+        bool running = Process.GetProcessesByName(ProgramRules.NameOf(item.ExePath)).Length > 0;
+
+        if (before.Count == 0)
+        {
+            bool restores = !running && ProgramRules.IsChromium(item.ExePath);
+            Explorer.Launch(item.ExePath!, $"{item.Arguments}{(restores ? " --restore-last-session" : "")}".Trim(), "");
+            var opened = await Wait(() => Windows(item).Cast<IntPtr?>().FirstOrDefault(), 20000) ?? IntPtr.Zero;
+            if (opened == IntPtr.Zero) return new RestoreResult(RestoreOutcome.Failed);
+            if (!restores) { await Task.Delay(700); await AskBrowser(opened); }
+            return new RestoreResult(RestoreOutcome.Done, opened);
+        }
+
+        var target = before.Find(h => ProgramRules.ProfileArguments(WindowReader.Program(h, "", withName: false).Relaunch) == item.Arguments);
+        if (target == IntPtr.Zero) target = before[0];
+        await AskBrowser(target);
+        var back = await Wait(() => Windows(item).Cast<IntPtr?>().FirstOrDefault(h => !before.Contains(h!.Value)), 4000);
+        return new RestoreResult(RestoreOutcome.Done, back ?? target);
+    }
+
+    private async Task AskBrowser(IntPtr window)
+    {
+        BringForward(window);
+        await Wait(() => Win32.GetForegroundWindow() == window ? "" : null, 1500);
+        // The keys of our own shortcut may still be down, and Ctrl+Alt+Shift+T means nothing
+        await Wait(() => new[] { Win32.VK_CONTROL, Win32.VK_SHIFT, Win32.VK_MENU, Win32.VK_LWIN, Win32.VK_RWIN, 'T' }.Any(Win32.IsKeyDown) ? null : "", 3000);
+        if (Win32.GetForegroundWindow() != window) return; // never type into something else
+        beforeKeys();
+        Win32.PressKeys(Win32.VK_CONTROL, Win32.VK_SHIFT, 'T');
+    }
 
     // ---- Tools ----
 

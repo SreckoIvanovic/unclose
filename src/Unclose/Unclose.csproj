@@ -10,6 +10,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>Unclose</AssemblyName>
     <RootNamespace>Unclose</RootNamespace>
+    <ApplicationIcon>Assets\Unclose.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
 
@@ -34,6 +35,11 @@
   <ItemGroup>
     <Using Remove="System.Windows.Forms" />
     <Using Remove="System.Drawing" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\Unclose.ico" />
+    <Resource Include="Assets\Unclose.png" />
   </ItemGroup>
 
   <ItemGroup>

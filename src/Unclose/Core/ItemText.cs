@@ -1,0 +1,52 @@
+using System.IO;
+
+namespace Unclose.Core;
+
+/// <summary>How closed things are written on the screen.</summary>
+public static class ItemText
+{
+    /// <summary>"report.docx", "Documents", "Spotify"</summary>
+    public static string Name(ClosedItem i) => i switch
+    {
+        { Document: { } d } => FileName(d),
+        { Folders.Count: > 0 } => FolderNames.Short(i.Folders[Math.Clamp(i.ActiveFolder, 0, i.Folders.Count - 1)]),
+        _ => i.AppName,
+    };
+
+    /// <summary>The second, quieter line in the list.</summary>
+    public static string Detail(ClosedItem i) => i switch
+    {
+        { Kind: ClosedKind.FolderTab } => "Tab in File Explorer",
+        { Folders.Count: > 1 } => $"File Explorer, {i.Folders.Count} tabs",
+        { Folders.Count: 1 } => "File Explorer",
+        { Document: not null } => i.AppName,
+        { Kind: ClosedKind.Browser } => "Browser window",
+        _ => "Program",
+    };
+
+    public static string Reopened(ClosedItem i) => "Reopened " + Name(i);
+
+    /// <summary>What to add on the card after reopening, or null when there is nothing worth adding.</summary>
+    public static string? ReopenedDetail(ClosedItem i) => i switch
+    {
+        { Folders.Count: > 1 } => $"{i.Folders.Count} tabs",
+        { DocumentUnknown: true } => "I couldn't tell which file was open",
+        { Document: not null } => i.AppName,
+        _ => null,
+    };
+
+    public static string Ago(TimeSpan t) => t switch
+    {
+        { TotalSeconds: < 60 } => "just now",
+        { TotalMinutes: < 60 } => $"{(int)t.TotalMinutes} min ago",
+        { TotalHours: < 24 } => $"{(int)t.TotalHours} h ago",
+        { TotalDays: < 2 } => "yesterday",
+        _ => $"{(int)t.TotalDays} days ago",
+    };
+
+    private static string FileName(string document)
+    {
+        string name = document.Contains("://") ? Uri.UnescapeDataString(document[(document.LastIndexOf('/') + 1)..]) : Path.GetFileName(document);
+        return name.Length > 0 ? name : document;
+    }
+}

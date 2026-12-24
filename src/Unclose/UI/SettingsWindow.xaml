@@ -1,0 +1,65 @@
+<Window x:Class="Unclose.UI.SettingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Unclose settings" Width="480" SizeToContent="Height" ResizeMode="CanMinimize" WindowStartupLocation="CenterScreen" Icon="/Assets/Unclose.ico"
+        Background="{StaticResource Back}" Foreground="{StaticResource Fg}" FontFamily="{StaticResource TextFont}" FontSize="14" UseLayoutRounding="True">
+    <StackPanel Margin="20,20,20,16">
+        <Border Style="{StaticResource Group}">
+            <StackPanel>
+                <DockPanel>
+                    <TextBox x:Name="ShortcutBox" DockPanel.Dock="Right" Style="{StaticResource Field}" Width="170" Height="34" IsReadOnly="True" IsReadOnlyCaretVisible="False"
+                             TextAlignment="Center" VerticalContentAlignment="Center" Cursor="Hand" AutomationProperties.Name="Shortcut"/>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="Shortcut"/>
+                        <TextBlock x:Name="ShortcutHint" Style="{StaticResource Small}" Margin="0,2,12,0" AutomationProperties.LiveSetting="Polite"/>
+                    </StackPanel>
+                </DockPanel>
+                <Border Style="{StaticResource Rule}"/>
+                <DockPanel>
+                    <StackPanel x:Name="RememberChoices" DockPanel.Dock="Right" Orientation="Horizontal"/>
+                    <TextBlock Text="Remember the last" VerticalAlignment="Center"/>
+                </DockPanel>
+                <Border Style="{StaticResource Rule}"/>
+                <CheckBox x:Name="KeepSwitch" Style="{StaticResource Switch}" AutomationProperties.Name="Remember after a restart">
+                    <StackPanel>
+                        <TextBlock Text="Remember after a restart"/>
+                        <TextBlock Style="{StaticResource Small}" Margin="0,2,0,0" Text="The list is kept in a file on this computer."/>
+                    </StackPanel>
+                </CheckBox>
+            </StackPanel>
+        </Border>
+
+        <Border Style="{StaticResource Group}">
+            <StackPanel>
+                <CheckBox x:Name="CardSwitch" Style="{StaticResource Switch}" Content="Show a card when something comes back"/>
+                <Border Style="{StaticResource Rule}"/>
+                <CheckBox x:Name="AutoStartSwitch" Style="{StaticResource Switch}" Content="Start with Windows"/>
+            </StackPanel>
+        </Border>
+
+        <Border Style="{StaticResource Group}">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="16"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+                <TextBlock Text="Never remember"/>
+                <TextBlock Grid.Row="1" Style="{StaticResource Small}" Margin="0,2,0,8" Text="Programs that never go on the list, one per line. For example: Spotify"/>
+                <TextBox x:Name="ExcludedBox" Grid.Row="2" Style="{StaticResource Field}" Height="112" AcceptsReturn="True" VerticalScrollBarVisibility="Auto"
+                         AutomationProperties.Name="Programs that never go on the list"/>
+                <TextBlock Grid.Column="2" Text="Leave the shortcut to"/>
+                <TextBlock Grid.Column="2" Grid.Row="1" Style="{StaticResource Small}" Margin="0,2,0,8" Text="Programs with their own Ctrl+Shift+T, one per line."/>
+                <TextBox x:Name="OwnBox" Grid.Column="2" Grid.Row="2" Style="{StaticResource Field}" Height="112" AcceptsReturn="True" VerticalScrollBarVisibility="Auto"
+                         AutomationProperties.Name="Programs that keep the shortcut"/>
+            </Grid>
+        </Border>
+
+        <TextBlock x:Name="VersionText" Style="{StaticResource Small}" HorizontalAlignment="Center"/>
+    </StackPanel>
+</Window>
