@@ -54,7 +54,7 @@ public static class WindowReader
             exe = line = null;
             appId = windowId;
         }
-        string name = (appId != null ? AppName(appId) : null) ?? FileName(exe);
+        string name = className == ExplorerSource.WindowClass ? "File Explorer" : (appId != null ? AppName(appId) : null) ?? FileName(exe);
         return new ProgramInfo(name, exe, line, appId, relaunch, relaunchName);
     }
 
