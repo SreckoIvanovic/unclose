@@ -61,13 +61,17 @@ public static class ProgramRules
         return false;
     }
 
-    /// <summary>The part of a browser's command line that says which profile it was. Everything else is dropped.</summary>
-    public static string? ProfileArguments(string? commandLine)
+    /// <summary>
+    /// The part of a browser's command lines that says which profile it was. Everything else is dropped.
+    /// What the window itself says goes before what the program was started with: one program can show several profiles.
+    /// </summary>
+    public static string? ProfileArguments(params string?[] commandLines)
     {
-        string[] keep = ["--profile-directory=", "--user-data-dir=", "--app-id=", "--app="];
-        var args = CommandLine.Split(commandLine).Skip(1)
-            .Where(a => keep.Any(k => a.StartsWith(k, StringComparison.OrdinalIgnoreCase))).Select(CommandLine.Quote).ToList();
-        return args.Count == 0 ? null : string.Join(' ', args);
+        string[] keep = ["--user-data-dir=", "--profile-directory=", "--app-id="];
+        var args = commandLines.Select(CommandLine.Split).ToList();
+        var found = keep.Select(k => args.SelectMany(a => a.Skip(1)).FirstOrDefault(a => a.StartsWith(k, StringComparison.OrdinalIgnoreCase)))
+            .OfType<string>().Select(CommandLine.Quote).ToList();
+        return found.Count == 0 ? null : string.Join(' ', found);
     }
 
     public static bool Matches(IEnumerable<string> names, string? exePath)
