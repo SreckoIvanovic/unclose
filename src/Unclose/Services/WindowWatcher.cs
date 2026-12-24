@@ -100,6 +100,15 @@ public sealed class WindowWatcher : IDisposable
     /// <summary>Decides now about windows that closed a moment ago, so that a quick Ctrl+Shift+T finds them.</summary>
     public Task Flush() => _thread.Run(() => { Guarded(ProcessQueue); Guarded(() => Settle(TimeSpan.Zero)); return true; });
 
+    /// <summary>
+    /// Says which document was just reopened in a window. Programs started this way do not always have it on their command line,
+    /// and closing the same document a second time should bring it back again.
+    /// </summary>
+    public void Remember(IntPtr window, string document) => _thread.Post(() => Guarded(() =>
+    {
+        if (_windows.TryGetValue(window, out var w) && !w.IsOffice) w.Document = document;
+    }));
+
     public void Dispose()
     {
         _thread.Post(() => _hooks.ForEach(h => Win32.UnhookWinEvent(h)));
@@ -424,7 +433,8 @@ public sealed class WindowWatcher : IDisposable
             return item with { Kind = webApp ? ClosedKind.Program : ClosedKind.Browser, AppName = (webApp ? p.RelaunchName : null) ?? p.Name, Arguments = profile };
         }
 
-        string? document = w.IsOffice ? w.Document : CommandLine.FindDocument(p.CommandLine, w.Title);
+        string? document = w.IsOffice ? w.Document : CommandLine.FindDocument(p.CommandLine, w.Title)
+            ?? (w.Document != null && CommandLine.TitleNames(w.Title, w.Document) ? w.Document : null);
         bool unknown = document == null && !w.IsOffice && CommandLine.StartedWithFile(p.CommandLine);
         var kind = document != null ? ClosedKind.Document : p.AppId != null ? ClosedKind.StoreApp : ClosedKind.Program;
         return item with { Kind = kind, Document = document, DocumentUnknown = unknown };

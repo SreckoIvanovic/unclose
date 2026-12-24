@@ -17,7 +17,7 @@ public sealed class HotkeyService : IDisposable
 
     private readonly HwndSource _window;
     private readonly Dispatcher _dispatcher = Dispatcher.CurrentDispatcher;
-    private readonly DispatcherTimer _release, _grace;
+    private readonly DispatcherTimer _release, _grace, _settled;
     private readonly Win32.WinEventProc _foregroundChanged;
     private readonly IntPtr _hook;
     private Shortcut? _shortcut;
@@ -39,7 +39,11 @@ public sealed class HotkeyService : IDisposable
         _release.Tick += (_, _) => WatchKey();
         _grace = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
         _grace.Tick += (_, _) => { if (DateTime.UtcNow > _keepUntil || MovedOn()) EndGrace(); };
-        _foregroundChanged = (_, _, _, _, _, _, _) => _dispatcher.BeginInvoke(Update);
+        // The event comes a moment before GetForegroundWindow agrees with it, so the event's own window is used,
+        // and shortly after that Windows is asked as well.
+        _settled = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) };
+        _settled.Tick += (_, _) => { _settled.Stop(); Update(); };
+        _foregroundChanged = (_, _, window, _, _, _, _) => _dispatcher.BeginInvoke(() => { Update(window); _settled.Stop(); _settled.Start(); });
         _hook = Win32.SetWinEventHook(Win32.EVENT_SYSTEM_FOREGROUND, Win32.EVENT_SYSTEM_FOREGROUND, IntPtr.Zero, _foregroundChanged, 0, 0, Win32.WINEVENT_OUTOFCONTEXT);
     }
 
@@ -96,8 +100,10 @@ public sealed class HotkeyService : IDisposable
     /// <summary>Gives the shortcut up until the program in front changes.</summary>
     public void Release()
     {
-        if (_held) Win32.UnregisterHotKey(_window.Handle, Id);
+        if (!_held) return;
+        Win32.UnregisterHotKey(_window.Handle, Id);
         _held = false;
+        Log.Write("Shortcut let go");
     }
 
     private bool Hold()
@@ -105,13 +111,17 @@ public sealed class HotkeyService : IDisposable
         if (_held) return true;
         if (_shortcut is not { } s) return false;
         uint mods = (s.Ctrl ? Win32.MOD_CONTROL : 0) | (s.Alt ? Win32.MOD_ALT : 0) | (s.Shift ? Win32.MOD_SHIFT : 0) | (s.Win ? Win32.MOD_WIN : 0);
-        return _held = Win32.RegisterHotKey(_window.Handle, Id, mods | Win32.MOD_NOREPEAT, (uint)s.Key);
+        _held = Win32.RegisterHotKey(_window.Handle, Id, mods | Win32.MOD_NOREPEAT, (uint)s.Key);
+        if (_held) Log.Write("Shortcut held");
+        return _held;
     }
 
-    private void Update()
+    private void Update() => Update(Win32.GetForegroundWindow());
+
+    private void Update(IntPtr front)
     {
         if (_shortcut == null || _suspended) return;
-        if (BelongsToFront()) { Release(); return; }
+        if (BelongsTo(front)) { Release(); return; }
         if (Hold()) { _toldTaken = false; return; }
         if (_toldTaken) return;
         _toldTaken = true;
@@ -119,11 +129,10 @@ public sealed class HotkeyService : IDisposable
         Taken?.Invoke();
     }
 
-    private bool BelongsToFront()
+    private bool BelongsTo(IntPtr front)
     {
         // Only Ctrl+Shift+T means "reopen" elsewhere. A shortcut people chose themselves always works.
         if (_shortcut?.ToString() != Shortcut.Default) return false;
-        var front = Win32.GetForegroundWindow();
         if (front == IntPtr.Zero || (DateTime.UtcNow <= _keepUntil && (_keepOver == IntPtr.Zero || _keepOver == front))) return false;
         return ProgramRules.Matches(_ownShortcut, ExeOf(front));
     }
@@ -163,5 +172,6 @@ public sealed class HotkeyService : IDisposable
         Win32.UnhookWinEvent(_hook);
         _release.Stop();
         _grace.Stop();
+        _settled.Stop();
     }
 }

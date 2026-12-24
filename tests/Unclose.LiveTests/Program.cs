@@ -29,6 +29,22 @@ static class Program
         return _failed;
     }
 
+    private static Process _app = null!;
+
+    static async Task StartApp(params string[] args)
+    {
+        _app = Process.Start(Path.Combine(AppContext.BaseDirectory, "Unclose.exe"), ["--data-dir", Data, .. args])!;
+        await Task.Delay(2500);
+    }
+
+    static async Task RestartApp(Settings settings)
+    {
+        _app.Kill();
+        await _app.WaitForExitAsync();
+        JsonFile.Write(Path.Combine(Data, "settings.json"), settings);
+        await StartApp();
+    }
+
     static async Task RunAll(string[] what)
     {
         if (Process.GetProcessesByName("Unclose").Length > 0) { Console.WriteLine("Unclose is already running, quit it first"); _failed++; return; }
@@ -38,10 +54,9 @@ static class Program
         bool screens = what is ["screens"];
         JsonFile.Write(Path.Combine(Data, "settings.json"), new Settings { Welcomed = !screens });
 
-        using var app = Process.Start(Path.Combine(AppContext.BaseDirectory, "Unclose.exe"), ["--data-dir", Data, .. screens ? (string[])["--settings"] : []])!;
+        await StartApp(screens ? ["--settings"] : []);
         try
         {
-            await Task.Delay(2500);
             foreach (var name in what)
             {
                 Console.WriteLine($"== {name}");
@@ -54,6 +69,10 @@ static class Program
                     "programs" => Programs(),
                     "store" => Store(),
                     "special" => SpecialFolders(),
+                    "notepad" => Notepad(),
+                    "rules" => Rules(),
+                    "handover" => Handover(),
+                    "desktops" => Desktops(),
                     "store-back" => StoreBack(),
                     "browser" => Browser(),
                     "screens" => Screens(),
@@ -63,11 +82,11 @@ static class Program
                     _ => throw new ArgumentException("Unknown test: " + name),
                 });
             }
-            await Idle(app);
+            await Idle(_app);
         }
         finally
         {
-            if (!app.HasExited) app.Kill();
+            if (!_app.HasExited) _app.Kill();
             Console.WriteLine("== log"); Console.WriteLine(File.ReadAllText(Path.Combine(Data, "log.txt")));
         }
     }
@@ -235,6 +254,94 @@ static class Program
         foreach (var doc in new[] { two, one }) { CloseWindow(Find(doc)); await Until(() => Find(doc) == 0); }
         var s = Stopwatch.StartNew();
         Check("quits, nothing of ours keeps it alive", await Until(() => Process.GetProcessesByName(exe).Length == 0, 15000), $"{s.ElapsedMilliseconds} ms");
+    }
+
+    static bool LogHas(string text)
+    {
+        using var log = new StreamReader(new FileStream(Path.Combine(Data, "log.txt"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
+        return log.ReadToEnd().Contains(text);
+    }
+
+    /// <summary>A program that says in its title which file it shows, and a file that is deleted meanwhile.</summary>
+    static async Task Notepad()
+    {
+        if (Process.GetProcessesByName("Notepad").Length > 0) { Console.WriteLine("   skipped: Notepad is already open"); return; }
+        string file = Path.Combine(Work, "Unclose note.txt");
+        File.WriteAllText(file, "A test of Unclose.");
+        IntPtr Find() => FindWindow(h => Win32.Title(h).Contains("Unclose note"));
+        Explorer.Launch("notepad.exe", CommandLine.Quote(file), Work);
+        await Until(() => Find() != 0, 10000);
+        await Task.Delay(2200);
+        int before = Count();
+        CloseWindow(Find());
+        Check("Notepad remembers its file", await Until(() => Count() == before + 1 && string.Equals(Last()?.Document, file, StringComparison.OrdinalIgnoreCase)), Show(Last()));
+        await Task.Delay(500);
+        Press();
+        Check("and comes back with it", await Until(() => Find() != 0, 10000));
+        await Task.Delay(2500);
+        before = Count();
+        CloseWindow(Find());
+        await Until(() => Count() == before + 1);
+        File.Delete(file);
+        await Task.Delay(500);
+        Press();
+        Check("a deleted file is reported, not opened", await Until(() => LogHas("FileGone")) && Find() == 0);
+    }
+
+    static async Task Rules()
+    {
+        // The list survives a restart
+        var w = await OpenFolder("Alpha");
+        await Task.Delay(1800);
+        CloseWindow(w);
+        await Until(() => Last()?.Folders.Count == 1);
+        await RestartApp(new Settings { Welcomed = true, Excluded = ["charmap"] });
+        Check("the list survives a restart", Last() is { Kind: ClosedKind.FolderWindow });
+
+        // An excluded program
+        var map = await OpenProgram("charmap.exe", "charmap");
+        await Task.Delay(1800);
+        CloseWindow(map);
+        Check("an excluded program is not on the list", await Until(() => LogHas("excluded program")) && Last() is { Kind: ClosedKind.FolderWindow });
+        await Task.Delay(300);
+        Press();
+        Check("so the folder closed before it comes back", await Until(() => Explorer.Tabs().Any(t => Is(t.Folder, "Alpha")), 8000));
+        await Task.Delay(1800);
+        CloseWindow(Explorer.Tabs().First(t => Is(t.Folder, "Alpha")).Window);
+        await Until(() => Last() != null);
+
+        // Not remembered after a restart, and a program that keeps the shortcut
+        await Handover();
+    }
+
+    static async Task Handover()
+    {
+        await RestartApp(new Settings { Welcomed = true, KeepAfterRestart = false, OwnShortcut = ["charmap"] });
+        Check("without \"remember after a restart\" the file is gone", !File.Exists(Path.Combine(Data, "closed.json")));
+        var map = await OpenProgram("charmap.exe", "charmap");
+        Win32.SetForegroundWindow(map);
+        await Task.Delay(1000);
+        bool front = Win32.GetForegroundWindow() == map;
+        Check("the shortcut is left to a program with its own", front && !IsHeld(), front ? null : "the window did not come to the front");
+        CloseWindow(map);
+        await Task.Delay(1000);
+        Check("and taken back afterwards", IsHeld());
+    }
+
+    /// <summary>Windows on another virtual desktop are hidden, not closed.</summary>
+    static async Task Desktops()
+    {
+        var w = await OpenFolder("Alpha");
+        await Task.Delay(2000);
+        int before = Count();
+        Win32.PressKeys(Win32.VK_CONTROL, Win32.VK_LWIN, 'D');      // new desktop
+        await Task.Delay(2500);
+        Check("switching to another desktop closes nothing", Count() == before && Win32.IsCloaked(w), $"{Count() - before} new items, test folder hidden: {Win32.IsCloaked(w)}");
+        Win32.PressKeys(Win32.VK_CONTROL, Win32.VK_LWIN, 0x73);     // close the new, empty desktop
+        await Task.Delay(2500);
+        Check("coming back neither", Count() == before && !Win32.IsCloaked(w));
+        CloseWindow(w);
+        Check("the window is still followed", await Until(() => Count() == before + 1));
     }
 
     /// <summary>Places that are not folders on a disk.</summary>
@@ -460,14 +567,16 @@ static class Program
     /// </summary>
     static bool Press()
     {
-        if (Win32.RegisterHotKey(0, 99, Win32.MOD_CONTROL | Win32.MOD_SHIFT, 'T'))
-        {
-            Win32.UnregisterHotKey(0, 99);
-            Check("Unclose holds the shortcut", false, "not pressed");
-            return false;
-        }
+        if (!IsHeld()) { Check("Unclose holds the shortcut", false, "not pressed"); return false; }
         Win32.PressKeys(Win32.VK_CONTROL, Win32.VK_SHIFT, 'T');
         return true;
+    }
+
+    static bool IsHeld()
+    {
+        if (!Win32.RegisterHotKey(0, 99, Win32.MOD_CONTROL | Win32.MOD_SHIFT, 'T')) return true;
+        Win32.UnregisterHotKey(0, 99);
+        return false;
     }
 
     static string FoldersIn(IntPtr window) => string.Join(',', Explorer.Tabs().Where(t => t.Window == window).Select(t => Path.GetFileName(t.Folder)).Order());

@@ -49,6 +49,7 @@ public partial class App : Application
         _settings = Settings.Load(AppFolder.Settings);
         _list.Capacity = _settings.Remember;
         if (_settings.KeepAfterRestart && JsonFile.Read<List<ClosedItem>>(AppFolder.ClosedList) is { } saved) _list.Load(saved);
+        if (!_settings.KeepAfterRestart) DeleteList();
         _list.Changed += SaveList;
 
         // Hidden, but a real top-level window: only those are told that Windows is shutting down
@@ -160,6 +161,7 @@ public partial class App : Application
             case RestoreOutcome.Done:
                 Say(new CardMessage(ItemText.Reopened(item), ItemText.ReopenedDetail(item), icon));
                 _hotkey?.Keep(TimeSpan.FromSeconds(4), result.Window);
+                if (item.Document != null) _watcher?.Remember(result.Window, item.Document);
                 break;
             case RestoreOutcome.FileGone:
                 string? folder = item.Document is { } d ? Path.GetDirectoryName(d) : null;
