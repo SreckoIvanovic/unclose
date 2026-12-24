@@ -418,6 +418,10 @@ static class Program
         await Type(Win32.VK_CONTROL, Win32.VK_SHIFT, 'T');
         Check("and back to the usual one", Saved() == "Ctrl+Shift+T", Saved());
         CloseWindow(w);
+        await Until(() => FindWindow(h => Win32.Title(h) == "Unclose settings") == 0);
+        Process.Start(Path.Combine(AppContext.BaseDirectory, "Unclose.exe"), ["--data-dir", Data]);
+        Check("starting it twice shows the settings of the first", await Until(() => FindWindow(h => Win32.Title(h) == "Unclose settings") is var h && h != 0 && Win32.ProcessOf(h) == _app.Id));
+        CloseWindow(FindWindow(h => Win32.Title(h) == "Unclose settings"));
     }
 
     /// <summary>A program that says in its title which file it shows, and a file that is deleted meanwhile.</summary>

@@ -97,13 +97,19 @@ public sealed class HotkeyService : IDisposable
         set { _suspended = value; if (value) Release(); else Update(); }
     }
 
-    /// <summary>Gives the shortcut up until the program in front changes.</summary>
-    public void Release()
+    /// <summary>Leaves the shortcut to the browser in front, which is about to be sent the same keys.</summary>
+    public void LeaveToFront()
+    {
+        _grace.Stop();
+        _keepUntil = default;
+        Release();
+    }
+
+    private void Release()
     {
         if (!_held) return;
         Win32.UnregisterHotKey(_window.Handle, Id);
         _held = false;
-        Log.Write("Shortcut let go");
     }
 
     private bool Hold()
@@ -111,9 +117,7 @@ public sealed class HotkeyService : IDisposable
         if (_held) return true;
         if (_shortcut is not { } s) return false;
         uint mods = (s.Ctrl ? Win32.MOD_CONTROL : 0) | (s.Alt ? Win32.MOD_ALT : 0) | (s.Shift ? Win32.MOD_SHIFT : 0) | (s.Win ? Win32.MOD_WIN : 0);
-        _held = Win32.RegisterHotKey(_window.Handle, Id, mods | Win32.MOD_NOREPEAT, (uint)s.Key);
-        if (_held) Log.Write("Shortcut held");
-        return _held;
+        return _held = Win32.RegisterHotKey(_window.Handle, Id, mods | Win32.MOD_NOREPEAT, (uint)s.Key);
     }
 
     private void Update() => Update(Win32.GetForegroundWindow());

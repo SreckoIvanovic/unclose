@@ -14,7 +14,8 @@ namespace Unclose;
 public partial class App : Application
 {
     private const int NotesToKeep = 200;
-    private const int WM_QUERYENDSESSION = 0x0011, WM_ENDSESSION = 0x0016;
+    private const int WM_QUERYENDSESSION = 0x0011, WM_ENDSESSION = 0x0016, WM_SHOW_SETTINGS = 0x8001;
+    private const string MessagesTitle = "Unclose messages";
 
     private readonly ObservableCollection<WatchNote> _notes = [];
     private readonly ClosedList _list = new();
@@ -39,7 +40,13 @@ public partial class App : Application
         if (dir >= 0 && dir + 1 < e.Args.Length) AppFolder.Dir = Path.GetFullPath(e.Args[dir + 1]);
 
         _single = new Mutex(true, "Unclose.SingleInstance", out bool first);
-        if (!first) { Shutdown(); return; }
+        if (!first)
+        {
+            // Started again: people expect to see something, so the one that is running shows its settings
+            Win32.PostMessage(Win32.FindWindowEx(IntPtr.Zero, IntPtr.Zero, null, MessagesTitle), WM_SHOW_SETTINGS, IntPtr.Zero, IntPtr.Zero);
+            Shutdown();
+            return;
+        }
 
         DispatcherUnhandledException += (_, x) => { Log.Error("Window", x.Exception); x.Handled = true; };
         AppDomain.CurrentDomain.UnhandledException += (_, x) => { if (x.ExceptionObject is Exception ex) Log.Error("Fatal", ex); };
@@ -53,7 +60,7 @@ public partial class App : Application
         _list.Changed += SaveList;
 
         // Hidden, but a real top-level window: only those are told that Windows is shutting down
-        _messages = new HwndSource(new HwndSourceParameters("Unclose messages") { WindowStyle = 0, ExtendedWindowStyle = (int)Win32.WS_EX_TOOLWINDOW });
+        _messages = new HwndSource(new HwndSourceParameters(MessagesTitle) { WindowStyle = 0, ExtendedWindowStyle = (int)Win32.WS_EX_TOOLWINDOW });
         _messages.AddHook(OnMessage);
         Win32.SetProcessShutdownParameters(0x3FF, 0); // asked first, before the windows of other programs start to disappear
 
@@ -68,7 +75,7 @@ public partial class App : Application
         TellWatcher();
         _watcher.Start();
 
-        _restorer = new Restorer(beforeKeys: () => Dispatcher.Invoke(() => _hotkey?.Release()));
+        _restorer = new Restorer(beforeKeys: () => Dispatcher.Invoke(() => _hotkey?.LeaveToFront()));
         _tray = new TrayIcon(_messages, () => new TrayState(_settings.Shortcut, _paused, _list.Items.Count > 0),
             new TrayActions(ReopenLast, ShowList, TogglePause, ShowSettings, ShowWatchWindow, Forget, Shutdown));
 
@@ -95,11 +102,13 @@ public partial class App : Application
 
     private IntPtr OnMessage(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
+        if (msg == WM_SHOW_SETTINGS) { handled = true; ShowSettings(); return IntPtr.Zero; }
         if (msg == WM_QUERYENDSESSION) _shuttingDown = true;
         else if (msg == WM_ENDSESSION) _shuttingDown = wParam != IntPtr.Zero; // zero: someone stopped the shutdown
         else return IntPtr.Zero;
         TellWatcher();
-        return msg == WM_QUERYENDSESSION ? 1 : 0;
+        handled = true;
+        return msg == WM_QUERYENDSESSION ? 1 : 0; // 1: go ahead
     }
 
     private void TellWatcher() => _watcher!.Options = new WatchOptions([.. _settings.Excluded], _paused, _shuttingDown);
