@@ -19,7 +19,7 @@ public partial class WelcomeWindow : Window
         Body.Text = $"The same works for programs, documents and folders with all their tabs. Hold {shortcut} to pick from the last ten. "
             + "Browsers and code editors keep the shortcut for their own tabs.";
         After.Visibility = Visibility.Visible;
-        AutoStartSwitch.Click += (_, _) => setAutoStart?.Invoke(AutoStartSwitch.IsChecked == true);
+        SettingsWindow.OnSwitch(AutoStartSwitch, on => setAutoStart?.Invoke(on));
         DoneButton.Click += (_, _) => Close();
     }
 }

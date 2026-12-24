@@ -5,6 +5,7 @@
 // The app runs with its own data folder, so the settings and the list of the person at the computer stay out of it.
 using System.Diagnostics;
 using System.Text.Json;
+using System.Windows.Automation;
 using Unclose.Core;
 using Unclose.Native;
 using Unclose.Services;
@@ -77,6 +78,8 @@ static class Program
                     "word-document" => WordDocument(),
                     "menu" => Menu(),
                     "shortcut" => ChangeShortcut(),
+                    "settings" => SettingsStay(),
+                    "forget" => ForgetEverything(),
                     "rules" => Rules(),
                     "handover" => Handover(),
                     "desktops" => Desktops(),
@@ -389,21 +392,87 @@ static class Program
         return true;
     }
 
-    static async Task Menu()
+    static async Task<IntPtr> OpenMenu()
     {
         IntPtr tray = 0;
         Win32.EnumWindows((h, _) => { if (Win32.ProcessOf(h) != _app.Id || !Win32.ClassName(h).StartsWith("WindowsForms10.Window.0")) return true; tray = h; return false; }, 0);
         Cursor.Position = new Point(700, 500);
         Win32.PostMessage(tray, 0x800, 0, 0x205); // what Windows sends for a right click on the icon
         await Task.Delay(900);
-        var menu = FindWindow(h => Win32.ProcessOf(h) == _app.Id && Win32.ClassName(h).StartsWith("HwndWrapper") && ((long)Win32.GetWindowLongPtr(h, Win32.GWL_EXSTYLE) & Win32.WS_EX_TOPMOST) != 0);
-        Check("the menu opens", tray != 0 && menu != 0);
+        return FindWindow(h => Win32.ProcessOf(h) == _app.Id && Win32.ClassName(h).StartsWith("HwndWrapper") && ((long)Win32.GetWindowLongPtr(h, Win32.GWL_EXSTYLE) & Win32.WS_EX_TOPMOST) != 0);
+    }
+
+    static async Task Menu()
+    {
+        var menu = await OpenMenu();
+        Check("the menu opens", menu != 0);
         Win32.GetWindowRect(menu, out var r);
         // Only the menu itself, without the round corners, behind which other windows show
         using var picture = new Bitmap(r.Right - r.Left - 16, r.Bottom - r.Top - 16);
         using (var g = Graphics.FromImage(picture)) g.CopyFromScreen(r.Left + 8, r.Top + 8, 0, 0, picture.Size);
         picture.Save(Path.Combine(Directory.CreateDirectory(Path.Combine(Work, "screens")).FullName, "menu.png"));
         if (IsOurs(Win32.GetForegroundWindow())) Win32.PressKeys(0x1B);
+    }
+
+    /// <summary>A button, switch or box of a window, by the name a screen reader says.</summary>
+    static T Part<T>(IntPtr window, string name, AutomationPattern pattern) where T : BasePattern =>
+        (T)AutomationElement.FromHandle(window).FindFirst(TreeScope.Descendants, new AndCondition(
+            new PropertyCondition(AutomationElement.NameProperty, name), new PropertyCondition(AutomationElement.IsEnabledProperty, true),
+            new PropertyCondition(AutomationElement.IsControlElementProperty, true), new NotCondition(new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Text))))
+        .GetCurrentPattern(pattern);
+
+    static async Task SettingsStay()
+    {
+        string closed = Path.Combine(Data, "closed.json");
+        const string card = "Show a card when something comes back", keep = "Remember after a restart", never = "Programs that never go on the list";
+        async Task<IntPtr> Open()
+        {
+            _app.Kill();
+            await _app.WaitForExitAsync();
+            await StartApp("--settings");
+            return FindWindow(h => Win32.Title(h) == "Unclose settings");
+        }
+        Settings Saved() => Settings.Load(Path.Combine(Data, "settings.json"));
+
+        var w = await Open();
+        Part<TogglePattern>(w, card, TogglePattern.Pattern).Toggle();
+        Part<SelectionItemPattern>(w, "50", SelectionItemPattern.Pattern).Select();
+        Part<ValuePattern>(w, never, ValuePattern.Pattern).SetValue("charmap");
+        Check("changes are saved at once", await Until(() => Saved() is { ShowCard: false, Remember: 50, Excluded: ["charmap"] }, 2000));
+
+        int before = Count();
+        var program = await OpenProgram("charmap.exe", "charmap");
+        await Task.Delay(2000);
+        CloseWindow(program);
+        Check("and count at once", await Until(() => LogHas("excluded program")) && Count() == before);
+
+        w = await Open();
+        Check("and are still there after a restart", Part<TogglePattern>(w, card, TogglePattern.Pattern).Current.ToggleState == ToggleState.Off
+            && Part<SelectionItemPattern>(w, "50", SelectionItemPattern.Pattern).Current.IsSelected
+            && Part<ValuePattern>(w, never, ValuePattern.Pattern).Current.Value.Trim() == "charmap");
+
+        var folder = await OpenFolder("Alpha");
+        await Task.Delay(2000);
+        CloseWindow(folder);
+        bool written = await Until(() => File.Exists(closed));
+        Part<TogglePattern>(w, keep, TogglePattern.Pattern).Toggle();
+        Check("without remembering after a restart the file goes at once", written && await Until(() => !File.Exists(closed), 2000) && !Saved().KeepAfterRestart);
+        CloseWindow(w);
+    }
+
+    static async Task ForgetEverything()
+    {
+        await RestartApp(new Settings { Welcomed = true });
+        string closed = Path.Combine(Data, "closed.json");
+        var folder = await OpenFolder("Alpha");
+        await Task.Delay(2000);
+        CloseWindow(folder);
+        bool written = await Until(() => File.Exists(closed) && Last() is { Kind: ClosedKind.FolderWindow });
+        Part<InvokePattern>(await OpenMenu(), "Forget everything", InvokePattern.Pattern).Invoke();
+        Check("\"Forget everything\" deletes the file", written && await Until(() => !File.Exists(closed), 2000));
+        if (!Press()) return;
+        await Task.Delay(3000);
+        Check("and nothing comes back", !LogHas("Reopened") && !Explorer.Tabs().Any(t => Is(t.Folder, "Alpha")));
     }
 
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern void mouse_event(uint flags, int x, int y, uint data, IntPtr extra);

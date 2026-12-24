@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Threading;
 using Unclose.Core;
@@ -40,9 +41,9 @@ public partial class SettingsWindow : Window
         OwnBox.Text = string.Join(Environment.NewLine, settings.OwnShortcut);
         VersionText.Text = "Unclose " + Assembly.GetExecutingAssembly().GetName().Version?.ToString(3);
 
-        KeepSwitch.Click += (_, _) => { bool on = KeepSwitch.IsChecked == true; _change(s => s.KeepAfterRestart = on); };
-        CardSwitch.Click += (_, _) => { bool on = CardSwitch.IsChecked == true; _change(s => s.ShowCard = on); };
-        AutoStartSwitch.Click += (_, _) => { bool on = AutoStartSwitch.IsChecked == true; _change(s => s.StartWithWindows = on); };
+        OnSwitch(KeepSwitch, on => _change(s => s.KeepAfterRestart = on));
+        OnSwitch(CardSwitch, on => _change(s => s.ShowCard = on));
+        OnSwitch(AutoStartSwitch, on => _change(s => s.StartWithWindows = on));
         _typed.Tick += (_, _) => SaveLists();
         ExcludedBox.TextChanged += (_, _) => { _typed.Stop(); _typed.Start(); };
         OwnBox.TextChanged += (_, _) => { _typed.Stop(); _typed.Start(); };
@@ -52,6 +53,13 @@ public partial class SettingsWindow : Window
         ShortcutBox.LostKeyboardFocus += (_, _) => { _typingShortcut(false); ShortcutBox.Text = _shortcut; };
         ShortcutBox.PreviewKeyDown += OnShortcutKey;
         SourceInitialized += (_, _) => DarkTitleBar.Apply(this);
+    }
+
+    /// <summary>Not Click: a screen reader turns a switch without clicking it.</summary>
+    internal static void OnSwitch(ToggleButton button, Action<bool> turned)
+    {
+        button.Checked += (_, _) => turned(true);
+        button.Unchecked += (_, _) => turned(false);
     }
 
     private void SaveLists()
