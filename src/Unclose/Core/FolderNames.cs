@@ -1,5 +1,3 @@
-using System.IO;
-
 namespace Unclose.Core;
 
 public static class FolderNames
@@ -10,8 +8,7 @@ public static class FolderNames
         if (folder.StartsWith("::{", StringComparison.Ordinal))
             return Known.FirstOrDefault(k => folder.StartsWith(k.Key, StringComparison.OrdinalIgnoreCase)).Value ?? "File Explorer";
         string trimmed = folder.TrimEnd('\\');
-        string name = Path.GetFileName(trimmed);
-        return name.Length > 0 ? name : trimmed;
+        return trimmed[(trimmed.LastIndexOf('\\') + 1)..];
     }
 
     private static readonly Dictionary<string, string> Known = new()

@@ -63,6 +63,8 @@ public sealed class WindowWatcher : IDisposable
     private int _emptyExplorerReads;
 
     public event Action<ClosedItem>? Closed;
+    /// <summary>A window or tab in use is going away; half a second later it is known whether it was closed.</summary>
+    public event Action? Closing;
     public event Action<WatchNote>? Noted;
 
     public WatchOptions Options { get; set; } = new([], false, false);
@@ -298,6 +300,7 @@ public sealed class WindowWatcher : IDisposable
         bool used = w.Window == _foreground || now - w.LastUsed < JustUsedTime;
         _pending.AddWindow(w.Window, new Leaving(w, item, problem, Part.Window, used, now), now);
         _settle.Start();
+        if (used && item != null) Closing?.Invoke();
     }
 
     private void LeaveTab(Tracked host, IntPtr tab, DateTime now)
@@ -312,6 +315,7 @@ public sealed class WindowWatcher : IDisposable
             : null;
         _pending.AddTab(host.Window, new Leaving(host, item, item == null ? "a place without a folder" : null, Part.Tab, true, now), now);
         _settle.Start();
+        if (item != null) Closing?.Invoke();
     }
 
     private void Settle(TimeSpan wait)

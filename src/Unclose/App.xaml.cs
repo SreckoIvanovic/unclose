@@ -58,6 +58,7 @@ public partial class App : Application
 
         _watcher = new WindowWatcher();
         _watcher.Closed += item => Dispatcher.BeginInvoke(() => OnClosed(item));
+        _watcher.Closing += () => Dispatcher.BeginInvoke(() => _hotkey?.Keep(TimeSpan.FromSeconds(1.5)));
         _watcher.Noted += note => Dispatcher.BeginInvoke(() =>
         {
             _notes.Insert(0, note);

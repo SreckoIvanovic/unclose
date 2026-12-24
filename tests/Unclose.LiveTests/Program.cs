@@ -46,6 +46,9 @@ static class Program
                 await (name switch
                 {
                     "folders" => Folders(),
+                    "folders-back" => FoldersBack(3),
+                    "folders-back-10" => FoldersBack(10),
+                    "programs-back" => ProgramsBack(),
                     "programs" => Programs(),
                     "store" => Store(),
                     "word" => Office("Word.Application", "WINWORD", ".docx", "OpusApp"),
@@ -78,6 +81,60 @@ static class Program
         Check("a closed window is one item with its tabs", await Until(() => Last() is { Kind: ClosedKind.FolderWindow, Folders.Count: 2 } i && Is(i.Folders[0], "Alpha") && Is(i.Folders[1], "Beta")), Show(Last()));
         await Task.Delay(700);
         Check("and nothing else", Count() == before + 2, $"{Count() - before} new items");
+    }
+
+    static async Task FoldersBack(int times)
+    {
+        var w = await OpenFolder("Alpha");
+        await AddTab(w, "Beta"); await AddTab(w, "Gamma");
+        Win32.SetWindowPos(w, 0, 300, 120, 900, 560, Win32.SWP_NOZORDER);
+        await Task.Delay(1500);
+        int tabs = 0, windows = 0, places = 0;
+        var time = new List<long>();
+        for (int i = 0; i < times; i++)
+        {
+            int before = Count();
+            CloseActiveTab(w);
+            await Task.Delay(120); // quicker than people are
+            Press();
+            if (await Until(() => FoldersIn(w) == "Alpha,Beta,Gamma")) tabs++;
+            await Task.Delay(600);
+
+            var place = Placement.Read(w);
+            before = Count();
+            CloseWindow(w);
+            await Until(() => Count() == before + 1);
+            var s = Stopwatch.StartNew();
+            Press();
+            var old = w;
+            if (await Until(() => (w = Explorer.Tabs().Find(t => Is(t.Folder, "Alpha"))?.Window ?? 0) != 0 && w != old && FoldersIn(w) == "Alpha,Beta,Gamma", 10000)) windows++;
+            time.Add(s.ElapsedMilliseconds);
+            if (await Until(() => Placement.Read(w) == place, 2000)) places++;
+            await Task.Delay(700);
+        }
+        Check("the tab came back to its window", tabs == times, $"{tabs} of {times}");
+        Check("the window came back with all tabs", windows == times, $"{windows} of {times}, {time.Average():0} ms on average");
+        Check("and to the same place", places == times, $"{places} of {times}");
+        CloseWindow(w);
+    }
+
+    static async Task ProgramsBack()
+    {
+        var w = await OpenProgram("charmap.exe", "charmap");
+        Win32.SetWindowPos(w, 0, 420, 160, 0, 0, Win32.SWP_NOZORDER | Win32.SWP_NOSIZE);
+        await Task.Delay(2500);
+        var place = Placement.Read(w);
+        int before = Count();
+        CloseWindow(w);
+        await Until(() => Count() == before + 1);
+        Press();
+        var old = w;
+        Check("a program comes back", await Until(() => (w = WindowOf("charmap")) != 0 && w != old, 8000));
+        Check("to the same place", await Until(() => Placement.Read(w) == place, 3000), $"{Placement.Read(w)?.Bounds} instead of {place?.Bounds}");
+
+        await Task.Delay(1500);
+        CloseWindow(w);
+        await Until(() => WindowOf("charmap") == 0);
     }
 
     static async Task Programs()
@@ -218,6 +275,22 @@ static class Program
         await Until(() => (w = FindWindow(h => Win32.Title(h) == title && Win32.ProcessOf(h) != Environment.ProcessId)) != 0, ms);
         return w;
     }
+    static IntPtr WindowOf(string process) =>
+        FindWindow(h => WindowFilter.WhyNot(WindowReader.Facts(h)) == null && ProgramRules.NameOf(WindowReader.Program(h, "", withName: false).ExePath).Equals(process, StringComparison.OrdinalIgnoreCase));
+
+    static async Task<IntPtr> OpenProgram(string file, string process)
+    {
+        if (WindowOf(process) != 0) throw new InvalidOperationException(process + " is already open");
+        Explorer.Launch(file, "", Work);
+        await Until(() => WindowOf(process) != 0, 10000);
+        return WindowOf(process);
+    }
+
+    /// <summary>The real shortcut, pressed on the real keyboard queue.</summary>
+    static void Press() => Win32.PressKeys(Win32.VK_CONTROL, Win32.VK_SHIFT, 'T');
+
+    static string FoldersIn(IntPtr window) => string.Join(',', Explorer.Tabs().Where(t => t.Window == window).Select(t => Path.GetFileName(t.Folder)).Order());
+
     static void KillSamples()
     {
         foreach (var p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(Environment.ProcessPath)!))
