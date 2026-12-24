@@ -70,6 +70,11 @@ static class Program
                     "store" => Store(),
                     "special" => SpecialFolders(),
                     "notepad" => Notepad(),
+                    "maximized" => Maximized(),
+                    "shutdown" => Shutdown(),
+                    "word-document" => WordDocument(),
+                    "menu" => Menu(),
+                    "shortcut" => ChangeShortcut(),
                     "rules" => Rules(),
                     "handover" => Handover(),
                     "desktops" => Desktops(),
@@ -262,6 +267,159 @@ static class Program
         return log.ReadToEnd().Contains(text);
     }
 
+    static async Task Maximized()
+    {
+        var w = await OpenFolder("Alpha");
+        Win32.ShowWindow(w, Win32.SW_RESTORE);
+        await Task.Delay(500);
+        Win32.SetWindowPos(w, 0, 200, 100, 800, 500, Win32.SWP_NOZORDER);
+        await Task.Delay(500);
+        Win32.ShowWindow(w, Win32.SW_SHOWMAXIMIZED);
+        await Task.Delay(1500);
+        var place = Placement.Read(w);
+        Check("the size before it was maximized is known", place is { Maximized: true, Bounds: { Width: 800, Height: 500 } }, $"{place?.Bounds.Width}x{place?.Bounds.Height}");
+        int before = Count();
+        CloseWindow(w);
+        await Until(() => Count() == before + 1);
+        await Task.Delay(200);
+        Press();
+        IntPtr back = 0;
+        await Until(() => (back = Explorer.Tabs().Find(t => Is(t.Folder, "Alpha"))?.Window ?? 0) != 0, 8000);
+        Check("a maximized window comes back maximized", await Until(() => Placement.Read(back) is { Maximized: true }, 3000));
+        await Task.Delay(1000); // until Unclose is done with it
+        Win32.ShowWindow(back, Win32.SW_RESTORE);
+        Check("and is as big as before when restored", await Until(() => Placement.Read(back) is { Maximized: false } p && p.Bounds == place!.Bounds, 3000), Placement.Read(back) is { } now && place is { } then ? $"off by {now.Bounds.Left - then.Bounds.Left}, {now.Bounds.Top - then.Bounds.Top}, {now.Bounds.Right - then.Bounds.Right}, {now.Bounds.Bottom - then.Bounds.Bottom}, maximized {now.Maximized}" : "");
+        await Task.Delay(1200);
+
+        // Closed while minimized: comes back open, not as a button on the taskbar
+        Win32.ShowWindow(back, 6);
+        await Task.Delay(700);
+        before = Count();
+        CloseWindow(back);
+        await Until(() => Count() == before + 1);
+        await Task.Delay(200);
+        Press();
+        await Until(() => (w = Explorer.Tabs().Find(t => Is(t.Folder, "Alpha"))?.Window ?? 0) != 0 && w != back, 8000);
+        Check("a minimized window comes back open", await Until(() => !Win32.IsIconic(w) && Placement.Read(w)?.Bounds == place!.Bounds, 3000));
+        await Task.Delay(1600);
+        CloseWindow(w);
+        await Task.Delay(700);
+    }
+
+    static async Task Shutdown()
+    {
+        var messages = Win32.FindWindowEx(0, 0, null, "Unclose messages");
+        var w = await OpenFolder("Alpha");
+        await Task.Delay(1800);
+        int before = Count();
+        Win32.PostMessage(messages, 0x0011, 0, 0); // Windows asks whether it may shut down
+        await Task.Delay(200);
+        CloseWindow(w);
+        Check("what closes during a shutdown is not on the list", await Until(() => LogHas("Windows is shutting down")) && Count() == before);
+        Win32.PostMessage(messages, 0x0016, 0, 0); // the shutdown was cancelled
+        w = await OpenFolder("Beta");
+        await Task.Delay(1800);
+        CloseWindow(w);
+        Check("after a cancelled shutdown everything goes on", await Until(() => Count() == before + 1));
+    }
+
+    /// <summary>Ctrl+W in Word closes the document and leaves an empty window.</summary>
+    static async Task WordDocument()
+    {
+        if (Process.GetProcessesByName("WINWORD").Length > 0) { Console.WriteLine("   skipped: Word is already open"); return; }
+        string file = Path.Combine(Work, "One.docx");
+        using (var maker = Process.Start(new ProcessStartInfo(Environment.ProcessPath!, ["documents", "Word.Application", file]) { UseShellExecute = false })!) await maker.WaitForExitAsync();
+        await Until(() => Process.GetProcessesByName("WINWORD").Length == 0, 15000);
+        IntPtr Word() => FindWindow(h => Win32.ClassName(h) == "OpusApp");
+        Explorer.Launch(file, "", Work);
+        await Until(() => Word() is var h && h != 0 && Win32.Title(h).Contains("One"), 30000);
+        await Task.Delay(3000);
+        int before = Count();
+        Win32.SetForegroundWindow(Word());
+        await Task.Delay(500);
+        if (Win32.GetForegroundWindow() != Word()) { Check("Word came to the front", false); return; }
+        Win32.PressKeys(Win32.VK_CONTROL, 'W');
+        Check("a document closed inside Word is on the list", await Until(() => Count() == before + 1 && string.Equals(Last()?.Document, file, StringComparison.OrdinalIgnoreCase)) && Word() != 0, Show(Last()));
+        await Task.Delay(500);
+        Press();
+        Check("and comes back", await Until(() => Win32.Title(Word()).Contains("One"), 10000));
+        await Task.Delay(2500);
+        for (int i = 0; i < 3 && Word() != 0; i++) { CloseWindow(Word()); await Task.Delay(1500); }
+        Check("Word is closed", Word() == 0);
+    }
+
+    private static readonly Color Plain = Color.FromArgb(58, 66, 84);
+
+    /// <summary>Covers the whole screen, so that pictures show only our own windows.</summary>
+    static Form Backdrop()
+    {
+        var form = new Form { FormBorderStyle = FormBorderStyle.None, StartPosition = FormStartPosition.Manual, Bounds = Screen.PrimaryScreen!.Bounds, BackColor = Plain, TopMost = true, ShowInTaskbar = false, Text = "Backdrop" };
+        form.Show();
+        return form;
+    }
+
+    static bool IsOurs(IntPtr window) => Win32.ProcessOf(window) is var p && (p == _app.Id || p == Environment.ProcessId);
+
+    /// <summary>Saves nothing unless all four corners show the backdrop: the screen of the person at the computer is none of our business.</summary>
+    static bool SavePicture(Rectangle area, string name)
+    {
+        area.Intersect(Screen.PrimaryScreen!.Bounds);
+        using var picture = new Bitmap(area.Width, area.Height);
+        using (var g = Graphics.FromImage(picture)) g.CopyFromScreen(area.Location, Point.Empty, area.Size);
+        bool Backdrop(int x, int y) => picture.GetPixel(x, y) is var c && Math.Abs(c.R - Plain.R) + Math.Abs(c.G - Plain.G) + Math.Abs(c.B - Plain.B) < 60;
+        if (!Backdrop(1, 1) || !Backdrop(area.Width - 2, 1) || !Backdrop(1, area.Height - 2) || !Backdrop(area.Width - 2, area.Height - 2))
+            return false;
+        picture.Save(Path.Combine(Directory.CreateDirectory(Path.Combine(Work, "screens")).FullName, name + ".png"));
+        return true;
+    }
+
+    static async Task Menu()
+    {
+        IntPtr tray = 0;
+        Win32.EnumWindows((h, _) => { if (Win32.ProcessOf(h) != _app.Id || !Win32.ClassName(h).StartsWith("WindowsForms10.Window.0")) return true; tray = h; return false; }, 0);
+        Cursor.Position = new Point(700, 500);
+        Win32.PostMessage(tray, 0x800, 0, 0x205); // what Windows sends for a right click on the icon
+        await Task.Delay(900);
+        var menu = FindWindow(h => Win32.ProcessOf(h) == _app.Id && Win32.ClassName(h).StartsWith("HwndWrapper") && ((long)Win32.GetWindowLongPtr(h, Win32.GWL_EXSTYLE) & Win32.WS_EX_TOPMOST) != 0);
+        Check("the menu opens", tray != 0 && menu != 0);
+        Win32.GetWindowRect(menu, out var r);
+        // Only the menu itself, without the round corners, behind which other windows show
+        using var picture = new Bitmap(r.Right - r.Left - 16, r.Bottom - r.Top - 16);
+        using (var g = Graphics.FromImage(picture)) g.CopyFromScreen(r.Left + 8, r.Top + 8, 0, 0, picture.Size);
+        picture.Save(Path.Combine(Directory.CreateDirectory(Path.Combine(Work, "screens")).FullName, "menu.png"));
+        if (IsOurs(Win32.GetForegroundWindow())) Win32.PressKeys(0x1B);
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern void mouse_event(uint flags, int x, int y, uint data, IntPtr extra);
+
+    static async Task ChangeShortcut()
+    {
+        await RestartApp(new Settings { Welcomed = true });
+        _app.Kill();
+        await StartApp("--settings");
+        IntPtr w = FindWindow(h => Win32.Title(h) == "Unclose settings");
+        Win32.GetWindowRect(w, out var r);
+        async Task Type(params int[] keys)
+        {
+            Cursor.Position = new Point(r.Left + (r.Right - r.Left) * 3 / 4, r.Top + 113);
+            mouse_event(2, 0, 0, 0, 0); mouse_event(4, 0, 0, 0, 0);
+            await Task.Delay(400);
+            if (Win32.GetForegroundWindow() != w) { Check("the settings are in front", false); return; }
+            Win32.PressKeys(keys);
+            await Task.Delay(500);
+        }
+        string Saved() => Settings.Load(Path.Combine(Data, "settings.json")).Shortcut;
+        await Type(Win32.VK_CONTROL, Win32.VK_MENU, 'U');
+        Check("a new shortcut works at once", Saved() == "Ctrl+Alt+U" && !IsHeld(), Saved());
+        Win32.RegisterHotKey(0, 98, Win32.MOD_CONTROL | Win32.MOD_ALT, 'Y');
+        await Type(Win32.VK_CONTROL, Win32.VK_MENU, 'Y');
+        Win32.UnregisterHotKey(0, 98);
+        Check("one that is taken is refused", Saved() == "Ctrl+Alt+U", Saved());
+        await Type(Win32.VK_CONTROL, Win32.VK_SHIFT, 'T');
+        Check("and back to the usual one", Saved() == "Ctrl+Shift+T", Saved());
+        CloseWindow(w);
+    }
+
     /// <summary>A program that says in its title which file it shows, and a file that is deleted meanwhile.</summary>
     static async Task Notepad()
     {
@@ -442,9 +600,7 @@ static class Program
     /// <summary>Pictures of the app's own windows, in front of a plain background so that nothing else gets into them.</summary>
     static async Task Screens()
     {
-        string folder = Directory.CreateDirectory(Path.Combine(Work, "screens")).FullName;
-        using var back = new Form { FormBorderStyle = FormBorderStyle.None, WindowState = FormWindowState.Maximized, BackColor = Color.FromArgb(58, 66, 84), Text = "Backdrop" };
-        back.Show();
+        using var back = Backdrop();
         IntPtr Ours(string title) => FindWindow(h => Win32.Title(h) == title && ProgramRules.NameOf(WindowReader.Program(h, "", withName: false).ExePath) == "Unclose");
         async Task Take(string title, string file)
         {
@@ -453,10 +609,7 @@ static class Program
             Win32.SetWindowPos(w, 0, 0, 0, 0, 0, Win32.SWP_NOMOVE | Win32.SWP_NOSIZE);
             await Task.Delay(700);
             Win32.GetWindowRect(w, out var r);
-            using var picture = new Bitmap(r.Right - r.Left, r.Bottom - r.Top);
-            using (var g = Graphics.FromImage(picture)) g.CopyFromScreen(r.Left, r.Top, 0, 0, picture.Size);
-            picture.Save(Path.Combine(folder, file + ".png"));
-            Check(file, true, $"{picture.Width}x{picture.Height}");
+            Check(file, SavePicture(Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom), file));
         }
 
         await Take("Unclose settings", "settings");
