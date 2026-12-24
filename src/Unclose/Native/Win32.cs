@@ -92,8 +92,16 @@ internal static class Win32
     /// <summary>Presses the keys in order and lets them go in reverse.</summary>
     public static void PressKeys(params int[] keys)
     {
-        static INPUT Key(int vk, bool up) => new() { type = 1, u = new INPUTUNION { ki = new KEYBDINPUT { wVk = (ushort)vk, dwFlags = up ? 2u : 0u } } };
-        var inputs = keys.Select(k => Key(k, false)).Concat(keys.Reverse().Select(k => Key(k, true))).ToArray();
+        KeysDown(keys);
+        KeysUp(keys);
+    }
+
+    public static void KeysDown(params int[] keys) => Send(keys, up: false);
+    public static void KeysUp(params int[] keys) => Send([.. keys.Reverse()], up: true);
+
+    private static void Send(int[] keys, bool up)
+    {
+        var inputs = keys.Select(vk => new INPUT { type = 1, u = new INPUTUNION { ki = new KEYBDINPUT { wVk = (ushort)vk, dwFlags = up ? 2u : 0u } } }).ToArray();
         SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<INPUT>());
     }
 

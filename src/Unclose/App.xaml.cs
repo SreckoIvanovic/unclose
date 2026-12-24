@@ -78,6 +78,7 @@ public partial class App : Application
         _hotkey.Set(_settings.Shortcut, _settings.OwnShortcut);
 
         if (e.Args.Contains("--watch")) ShowWatchWindow();
+        if (e.Args.Contains("--settings")) ShowSettings();
         if (!_settings.Welcomed) ShowWelcome(cameBack: false);
     }
 

@@ -18,6 +18,7 @@ static class Program
     [STAThread]
     static int Main(string[] args)
     {
+        Application.SetHighDpiMode(HighDpiMode.PerMonitorV2); // measure in the same pixels as the app
         if (args is ["window", var mode]) { SampleWindow.Run(mode); return 0; }
         if (args is ["documents", var program, .. var files]) { MakeDocuments(program, files); return 0; }
         SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
@@ -34,9 +35,10 @@ static class Program
         if (Directory.Exists(Data)) Directory.Delete(Data, true);
         Directory.CreateDirectory(Data);
         foreach (var f in new[] { "Alpha", "Beta", "Gamma" }) Directory.CreateDirectory(Path.Combine(Work, f));
-        JsonFile.Write(Path.Combine(Data, "settings.json"), new Settings { Welcomed = true });
+        bool screens = what is ["screens"];
+        JsonFile.Write(Path.Combine(Data, "settings.json"), new Settings { Welcomed = !screens });
 
-        using var app = Process.Start(Path.Combine(AppContext.BaseDirectory, "Unclose.exe"), ["--data-dir", Data])!;
+        using var app = Process.Start(Path.Combine(AppContext.BaseDirectory, "Unclose.exe"), ["--data-dir", Data, .. screens ? (string[])["--settings"] : []])!;
         try
         {
             await Task.Delay(2500);
@@ -51,7 +53,10 @@ static class Program
                     "programs-back" => ProgramsBack(),
                     "programs" => Programs(),
                     "store" => Store(),
+                    "special" => SpecialFolders(),
+                    "store-back" => StoreBack(),
                     "browser" => Browser(),
+                    "screens" => Screens(),
                     "word" => Office("Word.Application", "WINWORD", ".docx", "OpusApp"),
                     "excel" => Office("Excel.Application", "EXCEL", ".xlsx", "XLMAIN"),
                     "powerpoint" => Office("PowerPoint.Application", "POWERPNT", ".pptx", "PPTFrameClass"),
@@ -232,6 +237,51 @@ static class Program
         Check("quits, nothing of ours keeps it alive", await Until(() => Process.GetProcessesByName(exe).Length == 0, 15000), $"{s.ElapsedMilliseconds} ms");
     }
 
+    /// <summary>Places that are not folders on a disk.</summary>
+    static async Task SpecialFolders()
+    {
+        foreach (var (name, id) in new[] { ("This PC", "::{20D04FE0-3AEA-1069-A2D8-08002B30309D}"), ("Home", "::{F874310E-B6B7-47DC-BC84-B9E6B38F5903}"), ("Recycle Bin", "::{645FF040-5081-101B-9F08-00AA002F954E}") })
+        {
+            if (Explorer.Tabs().Any(t => t.Folder.StartsWith(id, StringComparison.OrdinalIgnoreCase))) { Console.WriteLine($"   skipped: {name} is already open"); continue; }
+            ExplorerTab? Find() => Explorer.Tabs().Find(t => t.Folder.StartsWith(id, StringComparison.OrdinalIgnoreCase));
+            Explorer.Launch("explorer.exe", "shell:" + id, "");
+            if (!await Until(() => Find() != null, 8000)) { Check($"{name} opened", false); continue; }
+            await Task.Delay(1800);
+            int before = Count();
+            CloseWindow(Find()!.Window);
+            await Until(() => Count() == before + 1);
+            Press();
+            Check($"{name} comes back", await Until(() => Find() != null, 8000), Show(Last()));
+            await Task.Delay(1700);
+            if (Find() is { } mine) CloseWindow(mine.Window);
+            await Task.Delay(600);
+        }
+    }
+
+    static async Task StoreBack()
+    {
+        IntPtr Calculator() => FindWindow(h => Win32.ClassName(h) == WindowReader.FrameClass && !Win32.IsCloaked(h)
+            && WindowReader.Program(h, WindowReader.FrameClass).AppId?.Contains("WindowsCalculator") == true);
+        if (Calculator() != 0) { Console.WriteLine("   skipped: Calculator is already open"); return; }
+        Explorer.Launch("explorer.exe", @"shell:AppsFolder\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App", Work);
+        await Until(() => Calculator() != 0, 12000);
+        var w = Calculator();
+        await Task.Delay(1500);
+        Win32.SetWindowPos(w, 0, 260, 140, 0, 0, Win32.SWP_NOSIZE | Win32.SWP_NOZORDER);
+        await Task.Delay(1500);
+        var place = Placement.Read(w);
+        int before = Count();
+        CloseWindow(w);
+        await Until(() => Count() == before + 1);
+        await Task.Delay(1000);
+        Press();
+        Check("a Store app comes back", await Until(() => Calculator() != 0, 10000));
+        Check("to the same place", await Until(() => Placement.Read(Calculator()) == place, 4000), $"{Placement.Read(Calculator())?.Bounds.Left} instead of {place?.Bounds.Left}");
+        await Task.Delay(1700);
+        CloseWindow(Calculator());
+        await Task.Delay(600);
+    }
+
     /// <summary>Chrome with an empty profile of its own. The person's Chrome has another data folder and is never touched.</summary>
     static async Task Browser()
     {
@@ -282,8 +332,65 @@ static class Program
         { CloseWindow(w); await Task.Delay(800); }
     }
 
+    /// <summary>Pictures of the app's own windows, in front of a plain background so that nothing else gets into them.</summary>
+    static async Task Screens()
+    {
+        string folder = Directory.CreateDirectory(Path.Combine(Work, "screens")).FullName;
+        using var back = new Form { FormBorderStyle = FormBorderStyle.None, WindowState = FormWindowState.Maximized, BackColor = Color.FromArgb(58, 66, 84), Text = "Backdrop" };
+        back.Show();
+        IntPtr Ours(string title) => FindWindow(h => Win32.Title(h) == title && ProgramRules.NameOf(WindowReader.Program(h, "", withName: false).ExePath) == "Unclose");
+        async Task Take(string title, string file)
+        {
+            IntPtr w = 0;
+            if (!await Until(() => (w = Ours(title)) != 0)) { Check(file, false, "no such window"); return; }
+            Win32.SetWindowPos(w, 0, 0, 0, 0, 0, Win32.SWP_NOMOVE | Win32.SWP_NOSIZE);
+            await Task.Delay(700);
+            Win32.GetWindowRect(w, out var r);
+            using var picture = new Bitmap(r.Right - r.Left, r.Bottom - r.Top);
+            using (var g = Graphics.FromImage(picture)) g.CopyFromScreen(r.Left, r.Top, 0, 0, picture.Size);
+            picture.Save(Path.Combine(folder, file + ".png"));
+            Check(file, true, $"{picture.Width}x{picture.Height}");
+        }
+
+        await Take("Unclose settings", "settings");
+        CloseWindow(Ours("Unclose settings"));
+        await Take("Unclose", "welcome-1");
+        CloseWindow(Ours("Unclose"));
+        await Task.Delay(400);
+        Press();
+        await Take("Unclose", "welcome-2");
+        CloseWindow(Ours("Unclose"));
+
+        foreach (var name in new[] { "Alpha", "Beta" })
+        {
+            var w = await OpenFolder(name);
+            if (name == "Beta") await AddTab(w, "Gamma");
+            await Task.Delay(1700);
+            int before = Count();
+            CloseWindow(w);
+            await Until(() => Count() == before + 1);
+        }
+        var map = await OpenProgram("charmap.exe", "charmap");
+        await Task.Delay(1700);
+        CloseWindow(map);
+        await Task.Delay(700);
+        Win32.KeysDown(Win32.VK_CONTROL, Win32.VK_SHIFT, 'T');
+        await Task.Delay(600);
+        Win32.KeysUp(Win32.VK_CONTROL, Win32.VK_SHIFT, 'T');
+        await Take("Recently closed", "list");
+        Win32.PressKeys(0x28); // down, to the folder with two tabs
+        await Task.Delay(200);
+        Win32.PressKeys(0x0D);
+        await Until(() => FindWindow(h => Win32.ClassName(h) == ExplorerSource.WindowClass && FoldersIn(h) == "Beta,Gamma") != 0, 8000);
+        await Until(() => Ours("Unclose") != 0);
+        await Take("Unclose", "card");
+        Check("the arrow keys and Enter picked the folder", FoldersIn(Explorer.Tabs().Find(t => Is(t.Folder, "Beta"))?.Window ?? 0) == "Beta,Gamma");
+        if (Explorer.Tabs().Find(t => Is(t.Folder, "Beta")) is { } mine) CloseWindow(mine.Window);
+    }
+
     static async Task Idle(Process app)
     {
+        await Task.Delay(3000); // the last card has to go away first
         app.Refresh();
         var cpu = app.TotalProcessorTime;
         await Task.Delay(5000);
