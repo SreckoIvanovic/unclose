@@ -12,6 +12,8 @@ using Unclose.Services;
 static class Program
 {
     private static readonly string Work = Path.Combine(AppContext.BaseDirectory, "work"), Data = Path.Combine(Work, "data");
+    // Set UNCLOSE_EXE to test another build, such as the published one
+    private static readonly string Exe = Environment.GetEnvironmentVariable("UNCLOSE_EXE") ?? Path.Combine(AppContext.BaseDirectory, "Unclose.exe");
     private static readonly ExplorerSource Explorer = new();
     private static int _failed;
 
@@ -33,7 +35,7 @@ static class Program
 
     static async Task StartApp(params string[] args)
     {
-        _app = Process.Start(Path.Combine(AppContext.BaseDirectory, "Unclose.exe"), ["--data-dir", Data, .. args])!;
+        _app = Process.Start(Exe, ["--data-dir", Data, .. args])!;
         await Task.Delay(2500);
     }
 
@@ -433,7 +435,7 @@ static class Program
         Check("and back to the usual one", Saved() == "Ctrl+Shift+T", Saved());
         CloseWindow(w);
         await Until(() => FindWindow(h => Win32.Title(h) == "Unclose settings") == 0);
-        Process.Start(Path.Combine(AppContext.BaseDirectory, "Unclose.exe"), ["--data-dir", Data]);
+        Process.Start(Exe, ["--data-dir", Data]);
         Check("starting it twice shows the settings of the first", await Until(() => FindWindow(h => Win32.Title(h) == "Unclose settings") is var h && h != 0 && Win32.ProcessOf(h) == _app.Id));
         CloseWindow(FindWindow(h => Win32.Title(h) == "Unclose settings"));
     }
