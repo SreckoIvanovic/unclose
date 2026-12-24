@@ -29,7 +29,7 @@ public static class WindowReader
             small ? r.Right - r.Left : 1000, small ? r.Bottom - r.Top : 1000);
     }
 
-    public static ProgramInfo Program(IntPtr hwnd, string className)
+    public static ProgramInfo Program(IntPtr hwnd, string className, bool withName = true)
     {
         uint pid = Win32.ProcessOf(hwnd);
         string? exe = null, line = null, appId = null;
@@ -54,7 +54,7 @@ public static class WindowReader
             exe = line = null;
             appId = windowId;
         }
-        string name = className == ExplorerSource.WindowClass ? "File Explorer" : (appId != null ? AppName(appId) : null) ?? FileName(exe);
+        string name = !withName ? "" : className == ExplorerSource.WindowClass ? "File Explorer" : (appId != null ? AppName(appId) : null) ?? FileName(exe);
         return new ProgramInfo(name, exe, line, appId, relaunch, relaunchName);
     }
 

@@ -20,6 +20,8 @@ public sealed class WindowWatcher : IDisposable
     private static readonly TimeSpan SettleTime = TimeSpan.FromMilliseconds(500);
     private static readonly TimeSpan JustUsedTime = TimeSpan.FromSeconds(1.5);
 
+    private const int OfficeTriesAtMost = 15;
+
     private sealed class Tracked
     {
         public required IntPtr Window { get; init; }
@@ -34,6 +36,7 @@ public sealed class WindowWatcher : IDisposable
         public WindowPlace? Place;
         public DateTime LastUsed;
         public bool Leaving;
+        public int OfficeTries;
         public bool IsExplorer => Class == ExplorerSource.WindowClass;
         public bool IsOffice => OfficeSource.IsOffice(Class);
     }
@@ -231,23 +234,31 @@ public sealed class WindowWatcher : IDisposable
         // The frame of a classic Store app learns whose it is only after it is shown
         if (w.Class == WindowReader.FrameClass && w.Program.AppId == null) w.Program = WindowReader.Program(w.Window, w.Class);
         if (w.IsExplorer) { _explorerChanged = true; _refresh.Start(); }
-        if (w.IsOffice) AskOffice(w);
+        if (w.IsOffice) { w.OfficeTries = 0; AskOffice(w); }
     }
 
     private void AskOffice(Tracked w) => _office.Post(() =>
     {
         var (answer, path) = OfficeSource.Read(w.Window);
-        if (answer != OfficeSource.Answer.Unknown) _thread.Post(() => Guarded(() => OfficeAnswered(w, path)));
+        _thread.Post(() => Guarded(() => OfficeAnswered(w, answer, path)));
     });
 
-    private void OfficeAnswered(Tracked w, string? path)
+    private void OfficeAnswered(Tracked w, OfficeSource.Answer answer, string? path)
     {
+        if (answer == OfficeSource.Answer.Unknown)
+        {
+            // PowerPoint answers only some five seconds after its window appears
+            if (w.Leaving || ++w.OfficeTries > OfficeTriesAtMost) return;
+            var again = new DispatcherTimer(DispatcherPriority.Background, _thread.Dispatcher) { Interval = TimeSpan.FromSeconds(1) };
+            again.Tick += (_, _) => { again.Stop(); if (_windows.ContainsValue(w) && !w.Leaving) AskOffice(w); };
+            again.Start();
+            return;
+        }
         if (w.Leaving || w.Document == path) return;
         if (path != null) w.Document = path;
         else
         {
             // The document was closed, but its window stayed open and empty. If the window goes too, it is one item.
-            w.Leaving = false;
             _pending.AddTab(w.Window, new Leaving(w, ItemOf(w, DateTime.UtcNow, out var problem), problem, Part.Document, true, DateTime.UtcNow), DateTime.UtcNow);
             _settle.Start();
         }

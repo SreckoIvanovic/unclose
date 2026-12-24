@@ -1,6 +1,6 @@
 // Tests the real app on the real desktop. Opens and closes only its own windows, but do not touch the computer meanwhile.
 //
-//   dotnet run -c Release --project tests/Unclose.LiveTests -- [folders] [programs] [store] [office] ...
+//   dotnet run -c Release --project tests/Unclose.LiveTests -- [folders] [programs] [store] [word] [excel] [powerpoint]
 //
 // The app runs with its own data folder, so the settings and the list of the person at the computer stay out of it.
 using System.Diagnostics;
@@ -19,6 +19,7 @@ static class Program
     static int Main(string[] args)
     {
         if (args is ["window", var mode]) { SampleWindow.Run(mode); return 0; }
+        if (args is ["documents", var program, .. var files]) { MakeDocuments(program, files); return 0; }
         SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
         var run = RunAll(args.Length == 0 ? ["folders", "programs"] : args);
         while (!run.IsCompleted) { Application.DoEvents(); Thread.Sleep(5); }
@@ -47,7 +48,9 @@ static class Program
                     "folders" => Folders(),
                     "programs" => Programs(),
                     "store" => Store(),
-                    "office" => Office(),
+                    "word" => Office("Word.Application", "WINWORD", ".docx", "OpusApp"),
+                    "excel" => Office("Excel.Application", "EXCEL", ".xlsx", "XLMAIN"),
+                    "powerpoint" => Office("PowerPoint.Application", "POWERPNT", ".pptx", "PPTFrameClass"),
                     _ => throw new ArgumentException("Unknown test: " + name),
                 });
             }
@@ -137,29 +140,28 @@ static class Program
         Check("a closed Store app is on the list", await Until(() => Count() == before + 1 && Last() is { Kind: ClosedKind.StoreApp, AppId: { } }), Show(Last()));
     }
 
-    static async Task Office()
+    static async Task Office(string progId, string exe, string ext, string cls)
     {
-        foreach (var (progId, exe, ext, cls) in new[] { ("Word.Application", "WINWORD", ".docx", "OpusApp"), ("Excel.Application", "EXCEL", ".xlsx", "XLMAIN"), ("PowerPoint.Application", "POWERPNT", ".pptx", "PPTFrameClass") })
-        {
-            if (Process.GetProcessesByName(exe).Length > 0) { Console.WriteLine($"   skipped: {exe} is already open"); continue; }
-            string one = Path.Combine(Work, "One" + ext), two = Path.Combine(Work, "Two" + ext);
-            MakeDocuments(progId, one, two);
-            await Until(() => Process.GetProcessesByName(exe).Length == 0, 15000);
+        if (Process.GetProcessesByName(exe).Length > 0) { Console.WriteLine($"   skipped: {exe} is already open"); return; }
+        string one = Path.Combine(Work, "One" + ext), two = Path.Combine(Work, "Two" + ext);
+        // In a process of its own, so that nothing here holds on to Office
+        using (var maker = Process.Start(new ProcessStartInfo(Environment.ProcessPath!, ["documents", progId, one, two]) { UseShellExecute = false })!) await maker.WaitForExitAsync();
+        if (!await Until(() => Process.GetProcessesByName(exe).Length == 0, 15000)) { Check("documents were prepared", false); return; }
 
-            Explorer.Launch(one, "", Work);
-            await Until(() => FindWindow(h => Win32.ClassName(h) == cls && Win32.Title(h).Contains("One")) != 0, 30000);
-            Explorer.Launch(two, "", Work);
-            await Until(() => FindWindow(h => Win32.ClassName(h) == cls && Win32.Title(h).Contains("Two")) != 0, 20000);
-            await Task.Delay(3000);
-            foreach (var doc in new[] { two, one })
-            {
-                var w = FindWindow(h => Win32.ClassName(h) == cls && Win32.Title(h).Contains(Path.GetFileNameWithoutExtension(doc)));
-                CloseWindow(w);
-                Check($"{exe} remembers {Path.GetFileName(doc)}", await Until(() => string.Equals(Last()?.Document, doc, StringComparison.OrdinalIgnoreCase)), Show(Last()));
-                await Task.Delay(500);
-            }
-            Check($"{exe} quits, nothing of ours keeps it alive", await Until(() => Process.GetProcessesByName(exe).Length == 0, 20000));
+        IntPtr Find(string doc) => FindWindow(h => Win32.ClassName(h) == cls && Win32.Title(h).Contains(Path.GetFileNameWithoutExtension(doc)));
+        foreach (var doc in new[] { one, two })
+        {
+            Explorer.Launch(doc, "", Work);
+            await Until(() => Find(doc) != 0, 30000);
         }
+        await Task.Delay(exe == "POWERPNT" ? 7000 : 2000); // PowerPoint needs a while before it can be asked anything
+        foreach (var doc in new[] { two, one })
+        {
+            CloseWindow(Find(doc));
+            Check($"remembers {Path.GetFileName(doc)}", await Until(() => string.Equals(Last()?.Document, doc, StringComparison.OrdinalIgnoreCase)), Show(Last()));
+        }
+        var s = Stopwatch.StartNew();
+        Check("quits, nothing of ours keeps it alive", await Until(() => Process.GetProcessesByName(exe).Length == 0, 15000), $"{s.ElapsedMilliseconds} ms");
     }
 
     static async Task Idle(Process app)
@@ -262,7 +264,5 @@ static class Program
             }
         }
         finally { app.Quit(); }
-        app = null!;
-        GC.Collect(); GC.WaitForPendingFinalizers();
     }
 }

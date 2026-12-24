@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Runtime.InteropServices;
 using Unclose.Native;
 
@@ -38,13 +39,12 @@ public static class OfficeSource
         try
         {
             if (Win32.AccessibleObjectFromWindow(pane, Win32.OBJID_NATIVEOM, ref dispatch, out view) != 0 || view == null) return (Answer.Unknown, null);
-            dynamic v = view;
-            document = wanted switch { "_WwG" => v.Document, "EXCEL7" => v.Parent, _ => v.Presentation };
-            string full = ((dynamic)document!).FullName;
+            document = Get(view, wanted switch { "_WwG" => "Document", "EXCEL7" => "Parent", _ => "Presentation" });
+            if (document == null || Get(document, "FullName") is not string full) return (Answer.Unknown, null);
             // A document that was never saved has a name but no place: "Document1"
             return full.Contains('\\') || full.Contains("://") ? (Answer.Document, full) : (Answer.Unknown, null);
         }
-        catch (Exception ex) when (ex is COMException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException or InvalidCastException)
+        catch (Exception ex) when (ex is COMException or TargetInvocationException or MissingMethodException or InvalidCastException)
         {
             return (Answer.Unknown, null); // busy, or a dialog is open; asked again on the next change
         }
@@ -55,4 +55,7 @@ public static class OfficeSource
             if (view != null) Marshal.FinalReleaseComObject(view);
         }
     }
+
+    // Not "dynamic": its binder keeps the object's type information, which also belongs to Office, until some later garbage collection
+    private static object? Get(object o, string property) => o.GetType().InvokeMember(property, BindingFlags.GetProperty, null, o, null);
 }
