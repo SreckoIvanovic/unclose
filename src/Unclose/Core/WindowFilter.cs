@@ -12,7 +12,8 @@ public readonly record struct WindowFacts(
     bool IsForcedOnTaskbar,
     bool IsChild,
     int Width,
-    int Height);
+    int Height,
+    bool OwnerIsVisible = false);
 
 /// <summary>Tells real windows from dialogs, menus, helper windows and parts of Windows itself.</summary>
 public static class WindowFilter
@@ -31,6 +32,8 @@ public static class WindowFilter
         if (SystemClasses.Contains(w.ClassName)) return "part of Windows";
         if (!w.IsVisible) return "not visible";
         if (w.IsCloaked) return "hidden by Windows";
+        // Many dialogs have their own button on the taskbar. So do the main windows of some older programs, but those belong to a hidden window.
+        if (w.OwnerIsVisible) return "dialog";
         if (!w.IsForcedOnTaskbar)
         {
             if (w.HasOwner) return "dialog";

@@ -43,7 +43,9 @@ public partial class App : Application
         if (!first)
         {
             // Started again: people expect to see something, so the one that is running shows its settings
-            Win32.PostMessage(Win32.FindWindowEx(IntPtr.Zero, IntPtr.Zero, null, MessagesTitle), WM_SHOW_SETTINGS, IntPtr.Zero, IntPtr.Zero);
+            var running = Win32.FindWindowEx(IntPtr.Zero, IntPtr.Zero, null, MessagesTitle);
+            Win32.AllowSetForegroundWindow(Win32.ProcessOf(running));
+            Win32.PostMessage(running, WM_SHOW_SETTINGS, IntPtr.Zero, IntPtr.Zero);
             Shutdown();
             return;
         }

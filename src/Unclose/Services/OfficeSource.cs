@@ -41,8 +41,9 @@ public static class OfficeSource
             if (Win32.AccessibleObjectFromWindow(pane, Win32.OBJID_NATIVEOM, ref dispatch, out view) != 0 || view == null) return (Answer.Unknown, null);
             document = Get(view, wanted switch { "_WwG" => "Document", "EXCEL7" => "Parent", _ => "Presentation" });
             if (document == null || Get(document, "FullName") is not string full) return (Answer.Unknown, null);
-            // A document that was never saved has a name but no place: "Document1"
-            return full.Contains('\\') || full.Contains("://") ? (Answer.Document, full) : (Answer.Unknown, null);
+            // A document that was never saved has a name but no place: "Document1". There is nothing to open again,
+            // and whatever was in this window before it is no longer the right answer.
+            return full.Contains('\\') || full.Contains("://") ? (Answer.Document, full) : (Answer.NoDocument, null);
         }
         catch (Exception ex) when (ex is COMException or TargetInvocationException or MissingMethodException or InvalidCastException)
         {

@@ -50,7 +50,7 @@ public sealed class StorageTests : IDisposable
         Assert.Equal(1, s.Remember);
         Assert.Empty(s.Excluded);
         Assert.NotEmpty(s.OwnShortcut);
-        Assert.Equal("", s.Shortcut);
+        Assert.Equal(Shortcut.Default, s.Shortcut);
     }
 
     [Theory]

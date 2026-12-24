@@ -111,6 +111,14 @@ static class Program
         Check("a closed window is one item with its tabs", await Until(() => Last() is { Kind: ClosedKind.FolderWindow, Folders.Count: 2 } i && Is(i.Folders[0], "Alpha") && Is(i.Folders[1], "Beta")), Show(Last()));
         await Task.Delay(700);
         Check("and nothing else", Count() == before + 2, $"{Count() - before} new items");
+
+        var first = await OpenFolder("Alpha");
+        await Task.Delay(1600);
+        var second = await OpenFolder("Beta");
+        CloseWindow(first);
+        Check("a folder closed right after another one opened is on the list", await Until(() => Count() == before + 3 && Last() is { Folders: [var f, ..] } && Is(f, "Alpha")), Show(Last()));
+        CloseWindow(second);
+        await Until(() => Count() == before + 4);
     }
 
     static async Task FoldersBack(int times)
@@ -173,7 +181,13 @@ static class Program
         var w = await OpenSample("normal", "Unclose sample");
         await Task.Delay(2000);
         CloseWindow(w);
-        Check("a closed program is on the list", await Until(() => Count() == before + 1 && Last()!.Kind == ClosedKind.Program), Show(Last()));
+        Check("a closed program is on the list", await Until(() => Count() == before + 1 && Last() is { Kind: ClosedKind.Program }), Show(Last()));
+
+        before = Count();
+        await OpenSample("normal", "Unclose sample");
+        await Task.Delay(2000);
+        KillSamples();
+        Check("a program that crashed is on the list", await Until(() => Count() == before + 1));
 
         before = Count();
         await OpenSample("blink", "Unclose sample blink");
@@ -189,7 +203,7 @@ static class Program
         before = Count();
         w = await OpenSample("dialog", "Unclose sample");
         await Task.Delay(4500);
-        Check("a dialog is not", Count() == before);
+        Check("a dialog is not", Count() == before, $"{Count() - before} new items");
         CloseWindow(w);
         await Until(() => Count() == before + 1);
 
@@ -404,7 +418,7 @@ static class Program
             Cursor.Position = new Point(r.Left + (r.Right - r.Left) * 3 / 4, r.Top + 113);
             mouse_event(2, 0, 0, 0, 0); mouse_event(4, 0, 0, 0, 0);
             await Task.Delay(400);
-            if (Win32.GetForegroundWindow() != w) { Check("the settings are in front", false); return; }
+            if (Win32.GetForegroundWindow() != w) { Check("the settings are in front", false, "instead: " + InFront()); return; }
             Win32.PressKeys(keys);
             await Task.Delay(500);
         }
@@ -707,6 +721,8 @@ static class Program
         await Until(() => (w = FindWindow(h => Win32.Title(h) == title && Win32.ProcessOf(h) != Environment.ProcessId)) != 0, ms);
         return w;
     }
+    /// <summary>Which program is in front, without its title: that could belong to the person at the computer.</summary>
+    static string InFront() => ProgramRules.NameOf(WindowReader.Program(Win32.GetForegroundWindow(), "", withName: false).ExePath) + " " + Win32.ClassName(Win32.GetForegroundWindow());
     static IntPtr WindowOf(string process) =>
         FindWindow(h => WindowFilter.WhyNot(WindowReader.Facts(h)) == null && ProgramRules.NameOf(WindowReader.Program(h, "", withName: false).ExePath).Equals(process, StringComparison.OrdinalIgnoreCase));
 

@@ -22,11 +22,12 @@ public static class WindowReader
     {
         long style = Win32.GetWindowLongPtr(h, Win32.GWL_STYLE), ex = Win32.GetWindowLongPtr(h, Win32.GWL_EXSTYLE);
         Win32.GetWindowRect(h, out var r);
-        bool small = !Win32.IsIconic(h); // a minimized window reports a tiny size
-        return new WindowFacts(Win32.ClassName(h), Win32.Title(h).Length > 0, Win32.GetWindow(h, Win32.GW_OWNER) != IntPtr.Zero,
+        bool measurable = !Win32.IsIconic(h); // a minimized window reports a tiny size
+        var owner = Win32.GetWindow(h, Win32.GW_OWNER);
+        return new WindowFacts(Win32.ClassName(h), Win32.Title(h).Length > 0, owner != IntPtr.Zero,
             Win32.IsWindowVisible(h), Win32.IsCloaked(h), (ex & Win32.WS_EX_TOOLWINDOW) != 0, (ex & Win32.WS_EX_NOACTIVATE) != 0,
             (ex & Win32.WS_EX_APPWINDOW) != 0, (style & Win32.WS_CHILD) != 0,
-            small ? r.Right - r.Left : 1000, small ? r.Bottom - r.Top : 1000);
+            measurable ? r.Right - r.Left : 1000, measurable ? r.Bottom - r.Top : 1000, owner != IntPtr.Zero && Win32.IsWindowVisible(owner));
     }
 
     public static ProgramInfo Program(IntPtr hwnd, string className, bool withName = true)

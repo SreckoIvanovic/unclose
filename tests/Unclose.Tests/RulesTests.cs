@@ -14,6 +14,7 @@ public sealed class WindowFilterTests
     public void Everything_else_does_not()
     {
         Assert.Equal("dialog", WindowFilter.WhyNot(Normal with { HasOwner = true }));
+        Assert.Equal("dialog", WindowFilter.WhyNot(Normal with { HasOwner = true, OwnerIsVisible = true, IsForcedOnTaskbar = true }));
         Assert.Equal("no title", WindowFilter.WhyNot(Normal with { HasTitle = false }));
         Assert.Equal("not visible", WindowFilter.WhyNot(Normal with { IsVisible = false }));
         Assert.Equal("hidden by Windows", WindowFilter.WhyNot(Normal with { IsCloaked = true }));

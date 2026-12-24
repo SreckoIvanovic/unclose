@@ -40,7 +40,7 @@ Unclose never guesses a document: better a program without a file than the wrong
 
 ## Privacy
 
-Unclose has no network code. The list of closed windows stays on your computer and can be emptied at any time with "Forget everything". It never contains window titles or web addresses. More in [PRIVACY.md](PRIVACY.md).
+Unclose has no network code. The list of closed windows stays on your computer and can be emptied at any time with "Forget everything". It never contains window titles or the pages open in a browser. More in [PRIVACY.md](PRIVACY.md).
 
 ## Building
 

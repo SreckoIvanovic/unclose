@@ -99,7 +99,7 @@ public sealed class Settings
 {
     public static readonly int[] RememberChoices = [10, 25, 50];
 
-    public string Shortcut { get; set; } = "Ctrl+Shift+T";
+    public string Shortcut { get; set; } = Core.Shortcut.Default;
     public int Remember { get; set; } = ClosedList.DefaultCapacity;
     public bool KeepAfterRestart { get; set; } = true;
     public bool ShowCard { get; set; } = true;
@@ -118,7 +118,7 @@ public sealed class Settings
         // A file edited by hand may hold anything
         s.Excluded ??= [];
         s.OwnShortcut ??= [.. ProgramRules.OwnShortcut];
-        s.Shortcut ??= "";
+        if (Core.Shortcut.Parse(s.Shortcut) == null) s.Shortcut = Core.Shortcut.Default;
         s.Remember = Math.Clamp(s.Remember, 1, 200);
         return s;
     }

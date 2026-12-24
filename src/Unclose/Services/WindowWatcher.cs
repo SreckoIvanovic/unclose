@@ -51,7 +51,7 @@ public sealed class WindowWatcher : IDisposable
     private readonly Queue<(uint Event, IntPtr Window)> _queue = new();
     private readonly HashSet<IntPtr> _changed = [];
     private readonly List<IntPtr> _hooks = [];
-    private readonly string _temp = Path.GetTempPath();
+    private readonly string _temp = Path.GetFullPath(Path.GetTempPath()); // the full form, without a "~1"
     private readonly uint _ownProcess = (uint)Environment.ProcessId;
 
     private Win32.WinEventProc? _callback; // kept here so the garbage collector leaves it alone
@@ -365,7 +365,7 @@ public sealed class WindowWatcher : IDisposable
             OnlyHidden = exists && x.Part == Part.Window,
             JustUsed = x.JustUsed,
             MovedToOtherDesktop = otherDesktop,
-            GaveWayToAnother = x.Part == Part.Window && _windows.Values.Any(o => o != w && !o.Leaving && SameProgram(o, w)
+            GaveWayToAnother = x.Part == Part.Window && !w.IsExplorer && _windows.Values.Any(o => o != w && !o.Leaving && SameProgram(o, w)
                 && o.Since >= x.At.AddSeconds(-2) && Win32.IsWindow(o.Window)),
             WindowsIsShuttingDown = options.ShuttingDown || Win32.GetSystemMetrics(Win32.SM_SHUTTINGDOWN) != 0,
             Paused = options.Paused,
@@ -389,7 +389,8 @@ public sealed class WindowWatcher : IDisposable
         foreach (var t in w.Tabs) _tabOwner.Remove(t.Handle);
     }
 
-    private static bool SameProgram(Tracked a, Tracked b) =>
+    // Store apps share one process for their frames, so there the app's own identity decides
+    private static bool SameProgram(Tracked a, Tracked b) => a.Program.AppId != null || b.Program.AppId != null ? a.Program.AppId == b.Program.AppId :
         a.Process == b.Process || (a.Program.ExePath != null && string.Equals(a.Program.ExePath, b.Program.ExePath, StringComparison.OrdinalIgnoreCase));
 
     private static string Describe(Tracked w, Leaving x)
