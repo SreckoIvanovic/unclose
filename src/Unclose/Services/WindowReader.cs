@@ -58,6 +58,14 @@ public static class WindowReader
         return new ProgramInfo(name, exe, line, appId, relaunch, relaunchName);
     }
 
+    public static string? CommandLineOf(uint pid)
+    {
+        var process = Win32.OpenProcess(Win32.PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
+        if (process == IntPtr.Zero) return null;
+        try { return CommandLineOf(process); }
+        finally { Win32.CloseHandle(process); }
+    }
+
     private static string? CommandLineOf(IntPtr process)
     {
         int size = 4096;

@@ -74,6 +74,13 @@ public static class ProgramRules
         return found.Count == 0 ? null : string.Join(' ', found);
     }
 
+    /// <summary>The folder with all of a browser's data. Browsers with different folders have nothing to do with each other.</summary>
+    public static string DataFolder(params string?[] commandLines)
+    {
+        const string name = "--user-data-dir=";
+        return commandLines.SelectMany(CommandLine.Split).FirstOrDefault(a => a.StartsWith(name, StringComparison.OrdinalIgnoreCase))?[name.Length..].TrimEnd('\\') ?? "";
+    }
+
     public static bool Matches(IEnumerable<string> names, string? exePath)
     {
         string name = NameOf(exePath);

@@ -99,6 +99,13 @@ public sealed class ProgramRulesTests
     }
 
     [Fact]
+    public void Browsers_with_different_data_folders_are_kept_apart()
+    {
+        Assert.Equal(@"C:\My test", ProgramRules.DataFolder("\"C:\\chrome.exe\" \"--user-data-dir=C:\\My test\" --x"));
+        Assert.Equal("", ProgramRules.DataFolder("\"C:\\chrome.exe\" --profile-directory=Default", null));
+    }
+
+    [Fact]
     public void Only_the_profile_survives_from_a_browser_command_line()
     {
         Assert.Equal("\"--profile-directory=Profile 1\"",

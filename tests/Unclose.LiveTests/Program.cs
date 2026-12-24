@@ -51,6 +51,7 @@ static class Program
                     "programs-back" => ProgramsBack(),
                     "programs" => Programs(),
                     "store" => Store(),
+                    "browser" => Browser(),
                     "word" => Office("Word.Application", "WINWORD", ".docx", "OpusApp"),
                     "excel" => Office("Excel.Application", "EXCEL", ".xlsx", "XLMAIN"),
                     "powerpoint" => Office("PowerPoint.Application", "POWERPNT", ".pptx", "PPTFrameClass"),
@@ -217,8 +218,68 @@ static class Program
             CloseWindow(Find(doc));
             Check($"remembers {Path.GetFileName(doc)}", await Until(() => string.Equals(Last()?.Document, doc, StringComparison.OrdinalIgnoreCase)), Show(Last()));
         }
+        // Both come back, the last one closed first
+        foreach (var doc in new[] { one, two })
+        {
+            await Task.Delay(300);
+            var time = Stopwatch.StartNew();
+            Press();
+            Check($"{Path.GetFileName(doc)} comes back", await Until(() => Find(doc) != 0, 25000), $"{time.ElapsedMilliseconds} ms");
+        }
+        await Task.Delay(exe == "POWERPNT" ? 6000 : 2500);
+        foreach (var doc in new[] { two, one }) { CloseWindow(Find(doc)); await Until(() => Find(doc) == 0); }
         var s = Stopwatch.StartNew();
         Check("quits, nothing of ours keeps it alive", await Until(() => Process.GetProcessesByName(exe).Length == 0, 15000), $"{s.ElapsedMilliseconds} ms");
+    }
+
+    /// <summary>Chrome with an empty profile of its own. The person's Chrome has another data folder and is never touched.</summary>
+    static async Task Browser()
+    {
+        string chrome = @"C:\Program Files\Google\Chrome\Application\chrome.exe", profile = Path.Combine(Work, "chrome-profile");
+        if (!File.Exists(chrome)) { Console.WriteLine("   skipped: Chrome is not installed"); return; }
+        if (Directory.Exists(profile)) Directory.Delete(profile, true);
+        Directory.CreateDirectory(profile);
+        File.WriteAllText(Path.Combine(profile, "First Run"), ""); // a profile that has seen Chrome's welcome screen
+        string page1 = Path.Combine(Work, "one.html"), page2 = Path.Combine(Work, "two.html");
+        File.WriteAllText(page1, "<title>Unclose test one</title>one"); File.WriteAllText(page2, "<title>Unclose test two</title>two");
+        void Open(params string[] args) => Process.Start(new ProcessStartInfo(chrome, [$"--user-data-dir={profile}", "--no-first-run", "--no-default-browser-check", .. args]) { UseShellExecute = false });
+        List<string> Mine()
+        {
+            var titles = new List<string>();
+            Win32.EnumWindows((h, _) =>
+            {
+                if (Win32.IsWindowVisible(h) && Win32.ClassName(h) == "Chrome_WidgetWin_1" && ProgramRules.DataFolder(WindowReader.CommandLineOf(Win32.ProcessOf(h))) == profile && Win32.Title(h) is { Length: > 0 } t)
+                    titles.Add(t.Split(" - ")[0]);
+                return true;
+            }, 0);
+            return titles;
+        }
+        IntPtr Find(string title) => FindWindow(h => Win32.Title(h).StartsWith(title) && ProgramRules.DataFolder(WindowReader.CommandLineOf(Win32.ProcessOf(h))) == profile);
+
+        Open(page1);
+        await Until(() => Mine().Contains("Unclose test one"), 20000);
+        Open("--new-window", page2);
+        Check("two windows of the test profile are open", await Until(() => Mine().Count == 2, 10000), string.Join(", ", Mine()));
+        await Task.Delay(2500);
+
+        CloseWindow(Find("Unclose test two"));
+        Check("a closed browser window is on the list", await Until(() => Last() is { Kind: ClosedKind.Browser }), Last()?.Kind.ToString());
+        await Task.Delay(300);
+        Press();
+        Check("the browser brings it back itself", await Until(() => Mine().Contains("Unclose test two"), 8000), string.Join(", ", Mine()));
+        await Task.Delay(2500);
+
+        CloseWindow(Find("Unclose test two"));
+        await Until(() => !Mine().Contains("Unclose test two"));
+        await Task.Delay(2500);
+        CloseWindow(Find("Unclose test one"));
+        await Until(() => Mine().Count == 0);
+        await Task.Delay(3000);
+        Press();
+        Check("after the last window, the session comes back", await Until(() => Mine().Contains("Unclose test one"), 15000), string.Join(", ", Mine()));
+        await Task.Delay(1500);
+        for (int i = 0; i < 5 && FindWindow(h => ProgramRules.DataFolder(WindowReader.CommandLineOf(Win32.ProcessOf(h))) == profile && Win32.ClassName(h) == "Chrome_WidgetWin_1") is var w && w != 0; i++)
+        { CloseWindow(w); await Task.Delay(800); }
     }
 
     static async Task Idle(Process app)
@@ -286,8 +347,21 @@ static class Program
         return WindowOf(process);
     }
 
-    /// <summary>The real shortcut, pressed on the real keyboard queue.</summary>
-    static void Press() => Win32.PressKeys(Win32.VK_CONTROL, Win32.VK_SHIFT, 'T');
+    /// <summary>
+    /// The real shortcut, as if typed. Only while Unclose holds it: otherwise the keys would reach whatever program is in front,
+    /// and a browser there would reopen a tab of the person at the computer.
+    /// </summary>
+    static bool Press()
+    {
+        if (Win32.RegisterHotKey(0, 99, Win32.MOD_CONTROL | Win32.MOD_SHIFT, 'T'))
+        {
+            Win32.UnregisterHotKey(0, 99);
+            Check("Unclose holds the shortcut", false, "not pressed");
+            return false;
+        }
+        Win32.PressKeys(Win32.VK_CONTROL, Win32.VK_SHIFT, 'T');
+        return true;
+    }
 
     static string FoldersIn(IntPtr window) => string.Join(',', Explorer.Tabs().Where(t => t.Window == window).Select(t => Path.GetFileName(t.Folder)).Order());
 

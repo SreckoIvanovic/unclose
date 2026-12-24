@@ -186,24 +186,36 @@ public sealed class Restorer(Action beforeKeys) : IDisposable
     private async Task<RestoreResult> RestoreBrowser(ClosedItem item)
     {
         if (!File.Exists(item.ExePath)) return new RestoreResult(RestoreOutcome.ProgramGone, Missing: item.AppName);
-        var before = Windows(item); // topmost first
-        bool running = Process.GetProcessesByName(ProgramRules.NameOf(item.ExePath)).Length > 0;
+        string arguments = item.Arguments ?? "", data = ProgramRules.DataFolder("x " + arguments);
+        // Only windows that share the data folder. Keys must never reach a browser that has nothing to do with this one.
+        List<IntPtr> Mine() => Windows(item).Where(h => ProgramRules.DataFolder(WindowReader.Program(h, "", withName: false).CommandLine) is var d
+            && string.Equals(d, data, StringComparison.OrdinalIgnoreCase)).ToList();
+        var before = Mine(); // topmost first
 
         if (before.Count == 0)
         {
-            bool restores = !running && ProgramRules.IsChromium(item.ExePath);
-            Explorer.Launch(item.ExePath!, $"{item.Arguments}{(restores ? " --restore-last-session" : "")}".Trim(), "");
-            var opened = await Wait(() => Windows(item).Cast<IntPtr?>().FirstOrDefault(), 20000) ?? IntPtr.Zero;
+            bool restores = ProgramRules.IsChromium(item.ExePath) && !IsRunning(item.ExePath!, data);
+            Explorer.Launch(item.ExePath!, (arguments + (restores ? " --restore-last-session" : "")).Trim(), "");
+            var opened = await Wait(() => Mine().Cast<IntPtr?>().FirstOrDefault(), 20000) ?? IntPtr.Zero;
             if (opened == IntPtr.Zero) return new RestoreResult(RestoreOutcome.Failed);
             if (!restores) { await Task.Delay(700); await AskBrowser(opened); }
+            else if (item.Place != null) await PutBack(opened, item, []);
             return new RestoreResult(RestoreOutcome.Done, opened);
         }
 
-        var target = before.Find(h => ProgramRules.ProfileArguments(WindowReader.Program(h, "", withName: false).Relaunch) == item.Arguments);
+        var target = before.Find(h => { var p = WindowReader.Program(h, "", withName: false); return ProgramRules.ProfileArguments(p.Relaunch, p.CommandLine) == item.Arguments; });
         if (target == IntPtr.Zero) target = before[0];
         await AskBrowser(target);
-        var back = await Wait(() => Windows(item).Cast<IntPtr?>().FirstOrDefault(h => !before.Contains(h!.Value)), 4000);
+        var back = await Wait(() => Mine().Cast<IntPtr?>().FirstOrDefault(h => !before.Contains(h!.Value)), 4000);
         return new RestoreResult(RestoreOutcome.Done, back ?? target);
+    }
+
+    private static bool IsRunning(string exe, string data)
+    {
+        foreach (var process in Process.GetProcessesByName(ProgramRules.NameOf(exe)))
+            using (process)
+                if (string.Equals(ProgramRules.DataFolder(WindowReader.CommandLineOf((uint)process.Id)), data, StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
     }
 
     private async Task AskBrowser(IntPtr window)
