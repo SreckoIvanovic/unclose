@@ -88,6 +88,7 @@ static class Program
                     "desktops" => Desktops(),
                     "store-back" => StoreBack(),
                     "administrator" => Administrator(),
+                    "console" => ConsoleProgram(),
                     "browser" => Browser("chrome", @"Google\Chrome\Application\chrome.exe"),
                     "edge" => Browser("msedge", @"Microsoft\Edge\Application\msedge.exe"),
                     "firefox" => Firefox(),
@@ -761,6 +762,8 @@ static class Program
         // A profile that has seen the welcome screen, and the news of this version
         File.WriteAllText(Path.Combine(profile, "First Run"), "");
         File.WriteAllText(Path.Combine(profile, "Local State"), $$$"""{"browser":{"last_whats_new_version":{{{FileVersionInfo.GetVersionInfo(chrome).FileMajorPart}}}}}""");
+        // The welcome screen of Edge only listens to the switch that companies use
+        if (OnGitHub && name == "msedge") Microsoft.Win32.Registry.SetValue(@"HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Edge", "HideFirstRunExperience", 1);
         string page1 = Path.Combine(Work, "one.html"), page2 = Path.Combine(Work, "two.html");
         File.WriteAllText(page1, "<title>Unclose test one</title>one"); File.WriteAllText(page2, "<title>Unclose test two</title>two");
         void Open(params string[] args) => Process.Start(new ProcessStartInfo(chrome, [$"--user-data-dir={profile}", "--no-first-run", "--no-default-browser-check", .. args]) { UseShellExecute = false });
@@ -846,6 +849,38 @@ static class Program
         await Task.Delay(2000);
         Look("administrator");
         CloseWindow(back);
+        await Task.Delay(700);
+    }
+
+    /// <summary>A program with only text. It comes back in a window of Windows Terminal, or in a plain one on older computers.</summary>
+    static async Task ConsoleProgram()
+    {
+        // The old kind of console window belongs to the program itself. Programs that run as administrator get that one everywhere.
+        string cmd = Path.Combine(Environment.SystemDirectory, "cmd.exe"), title = "Unclose console";
+        const string terminal = "CASCADIA_HOSTING_WINDOW_CLASS", plain = "ConsoleWindowClass";
+        List<IntPtr> Consoles()
+        {
+            var all = new List<IntPtr>();
+            Win32.EnumWindows((h, _) => { if (Win32.IsWindowVisible(h) && Win32.ClassName(h) is terminal or plain) all.Add(h); return true; }, 0);
+            return all;
+        }
+        var had = Consoles();
+        Process.Start(new ProcessStartInfo("conhost.exe", $"\"{cmd}\" /k title {title}") { UseShellExecute = true });
+        IntPtr w = 0;
+        await Until(() => (w = Consoles().Find(h => !had.Contains(h))) != 0, 8000);
+        await Task.Delay(1800);
+        int before = Count();
+        CloseWindow(w);
+        bool listed = await Until(() => Count() == before + 1);
+        Check("a closed console window is on the list", listed, Show(Last()));
+        if (!listed) return;
+        await Task.Delay(500);
+        Press();
+        IntPtr back = 0;
+        Check("it comes back", await Until(() => (back = Consoles().Find(h => !had.Contains(h) && h != w)) != 0, 15000), back == 0 ? "" : Win32.ClassName(back));
+        Check("and Unclose knows that", await Until(() => LogHas("Reopened Program: Done"), 5000));
+        await Task.Delay(1500);
+        if (back != 0) CloseWindow(back);
         await Task.Delay(700);
     }
 

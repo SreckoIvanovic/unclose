@@ -122,25 +122,57 @@ public sealed class Restorer(Action beforeKeys, Action<IntPtr> ignore) : IDispos
         if (item.AppId == null && !File.Exists(item.ExePath)) return new RestoreResult(RestoreOutcome.ProgramGone, Missing: item.AppName);
 
         var before = Windows(item).ToHashSet();
+        var terminals = Terminals(item).ToHashSet();
+        var running = Processes(item).ToHashSet();
         string arguments = item.Document != null ? CommandLine.Quote(item.Document) : item.Arguments ?? "";
         if (item.AsAdministrator)
         {
             Win32.AllowSetForegroundWindow(Win32.ASFW_ANY); // or the question from Windows stays behind the other windows
             Explorer.Launch(item.AppId != null ? @"shell:AppsFolder\" + item.AppId : item.ExePath!, arguments, Path.GetDirectoryName(item.ExePath) ?? "", asAdministrator: true);
-            await Wait(() => Process.GetProcessesByName("consent").Length == 0 ? "" : null, 120000); // people may take their time to answer
+            if (!await Allowed(item, running)) return new RestoreResult(RestoreOutcome.Failed);
         }
         else if (item.AppId != null) Activate(item.AppId, arguments);
         else Explorer.Launch(item.ExePath!, arguments, Path.GetDirectoryName(item.ExePath) ?? "");
 
         // Either a new window, or one that was hidden and is shown again. Some programs open a file in a window that is already there.
-        IntPtr window = await Wait(() => Windows(item).Cast<IntPtr?>().FirstOrDefault(h => !before.Contains(h!.Value) || ShowsDocument(h.Value, item)),
-            before.Count > 0 ? 8000 : 20000) ?? IntPtr.Zero;
-        if (window == IntPtr.Zero && before.Count > 0 && !item.AsAdministrator) window = before.First();
+        IntPtr window = await Wait(() => Windows(item).Cast<IntPtr?>().FirstOrDefault(h => !before.Contains(h!.Value) || ShowsDocument(h.Value, item))
+            ?? Terminals(item).Cast<IntPtr?>().FirstOrDefault(h => !terminals.Contains(h!.Value)), before.Count + terminals.Count > 0 ? 8000 : 20000) ?? IntPtr.Zero;
+        if (window == IntPtr.Zero && before.Count > 0) window = before.First();
+        // Windows Terminal can be set to open everything as a tab of the window that is already there
+        if (window == IntPtr.Zero && terminals.Count > 0 && Processes(item).Any(id => !running.Contains(id))) window = terminals.First();
         if (window == IntPtr.Zero) return new RestoreResult(RestoreOutcome.Failed);
-        if (before.Contains(window)) { BringForward(window); return new RestoreResult(RestoreOutcome.Done, window); }
+        if (before.Contains(window) || terminals.Contains(window)) { BringForward(window); return new RestoreResult(RestoreOutcome.Done, window); }
         // Windows doesn't let a normal program move the windows of one that runs as administrator
         if (item.Place != null && (!item.AsAdministrator || Environment.IsPrivilegedProcess)) await PutBack(window, item.Place, () => NewWindow(item, before));
         return new RestoreResult(RestoreOutcome.Done, window);
+    }
+
+    /// <summary>
+    /// Windows asks before it starts a program as administrator, and people may take their time to answer.
+    /// Nobody tells us about a no. The program just doesn't start.
+    /// </summary>
+    private static async Task<bool> Allowed(ClosedItem item, HashSet<int> running)
+    {
+        var (all, quiet) = (Stopwatch.StartNew(), Stopwatch.StartNew());
+        while (quiet.ElapsedMilliseconds < 4000 && all.ElapsedMilliseconds < 180000)
+        {
+            if (Processes(item).Any(id => !running.Contains(id))) return true;
+            if (Process.GetProcessesByName("consent").Length > 0) quiet.Restart();
+            await Task.Delay(100);
+        }
+        Log.Write("It was not allowed to run as administrator");
+        return false;
+    }
+
+    private static List<int> Processes(ClosedItem item) => item.ExePath == null ? [] : [.. Process.GetProcessesByName(ProgramRules.NameOf(item.ExePath)).Select(p => p.Id)];
+
+    /// <summary>Programs with only text, like cmd, have no window of their own. Since Windows 11 it is one of Windows Terminal.</summary>
+    private static List<IntPtr> Terminals(ClosedItem item)
+    {
+        var list = new List<IntPtr>();
+        if (item.AppId != null || item.ExePath == null || !Win32.IsConsoleProgram(item.ExePath)) return list;
+        Win32.EnumWindows((h, _) => { if (Win32.IsWindowVisible(h) && Win32.ClassName(h) == "CASCADIA_HOSTING_WINDOW_CLASS") list.Add(h); return true; }, IntPtr.Zero);
+        return list;
     }
 
     private static bool ShowsDocument(IntPtr window, ClosedItem item) => item.Document != null && CommandLine.TitleNames(Win32.Title(window), item.Document);

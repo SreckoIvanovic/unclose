@@ -122,6 +122,15 @@ internal static class Win32
     [DllImport("kernel32.dll")] public static extern bool SetProcessShutdownParameters(uint level, uint flags);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern int GetCurrentPackageFullName(ref int length, StringBuilder? name);
 
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr SHGetFileInfo(string path, uint attributes, IntPtr info, uint size, uint flags);
+
+    /// <summary>A program with only text and no window of its own, like cmd.</summary>
+    public static bool IsConsoleProgram(string exe)
+    {
+        const uint SHGFI_EXETYPE = 0x2000;
+        return SHGetFileInfo(exe, 0, IntPtr.Zero, 0, SHGFI_EXETYPE) == 0x4550; // "PE" without a version of Windows after it
+    }
+
     /// <summary>True when running from an MSIX package (the Microsoft Store build).</summary>
     public static bool IsPackaged()
     {
