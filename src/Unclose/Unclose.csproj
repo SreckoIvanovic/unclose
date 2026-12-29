@@ -46,6 +46,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Unclose.Tests" />
     <InternalsVisibleTo Include="Unclose.LiveTests" />
+    <InternalsVisibleTo Include="Unclose.Pictures" />
   </ItemGroup>
 
 </Project>

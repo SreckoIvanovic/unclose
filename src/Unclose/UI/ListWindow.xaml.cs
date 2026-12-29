@@ -90,7 +90,7 @@ public partial class ListWindow : Window
         Rows.ItemContainerStyle = (Style)FindResource(look + "Row");
 
         // Larger text must not push the end of the list off the screen
-        double scale = _theme.Look == Look.Tape ? Skin.Scale(Board, 612, 410) : Skin.Scale(Board, 500, 380);
+        double scale = _theme.Look == Look.Tape ? Skin.Scale(Board, 612, 410) : Skin.Scale(Board, 520, 380);
         Rows.MaxHeight = Math.Max(120, SystemParameters.WorkArea.Height / scale - 200);
 
         if (_theme.Look == Look.Drawer)
