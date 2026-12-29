@@ -1,11 +1,11 @@
 <Window x:Class="Unclose.UI.WelcomeWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Unclose" Width="440" SizeToContent="Height" ResizeMode="CanMinimize" WindowStartupLocation="CenterScreen" Icon="/Unclose;component/Assets/Unclose.ico"
+        Title="Unclose" SizeToContent="WidthAndHeight" ResizeMode="CanMinimize" WindowStartupLocation="CenterScreen" Icon="/Unclose;component/Assets/Unclose.ico"
         Background="{DynamicResource Back}" Foreground="{DynamicResource Text}" FontFamily="{StaticResource TextFont}" FontSize="14" UseLayoutRounding="True">
-    <StackPanel Margin="32,28,32,26">
+    <StackPanel x:Name="All" Width="376" Margin="32,28,32,26">
         <Image x:Name="Logo" Width="56" Height="56" HorizontalAlignment="Left" Source="/Unclose;component/Assets/Unclose.png" RenderOptions.BitmapScalingMode="HighQuality"/>
-        <TextBlock x:Name="Heading" FontFamily="{DynamicResource TitleFont}" FontSize="24" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,18,0,0"/>
+        <TextBlock x:Name="Heading" FontFamily="{DynamicResource TitleFont}" FontSize="24" FontWeight="{DynamicResource TitleWeight}" AutomationProperties.HeadingLevel="Level1" TextWrapping="Wrap" Margin="0,18,0,0"/>
         <TextBlock x:Name="Body" Foreground="{DynamicResource Quiet}" TextWrapping="Wrap" Margin="0,8,0,0" LineHeight="21"/>
         <StackPanel x:Name="After" Visibility="Collapsed" Margin="0,18,0,0">
             <Border Style="{StaticResource Group}">

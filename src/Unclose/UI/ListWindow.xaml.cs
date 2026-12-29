@@ -88,16 +88,15 @@ public partial class ListWindow : Window
         string look = _theme.Look.ToString();
         Board.Template = (ControlTemplate)FindResource(look + "Board");
         Rows.ItemContainerStyle = (Style)FindResource(look + "Row");
-        Skin.Scale(Board);
 
         // Larger text must not push the end of the list off the screen
-        double room = SystemParameters.WorkArea.Height / Skin.TextScale - 260;
-        Rows.MaxHeight = Math.Max(120, room);
+        double scale = _theme.Look == Look.Tape ? Skin.Scale(Board, 612, 410) : Skin.Scale(Board, 500, 380);
+        Rows.MaxHeight = Math.Max(120, SystemParameters.WorkArea.Height / scale - 200);
 
         if (_theme.Look == Look.Drawer)
         {
             Inside.Width = 440;
-            Rows.Margin = new Thickness(0, 6, 0, 0);
+            Rows.Padding = new Thickness(0, 6, 0, 0); // the first card comes up too
             Foot.Margin = new Thickness(-18, 0, -18, 0);
             Foot.SetResourceReference(BackgroundProperty, "Material");
             Foot.Height = 48;

@@ -103,7 +103,6 @@ public sealed class Settings
     public int Remember { get; set; } = ClosedList.DefaultCapacity;
     public bool KeepAfterRestart { get; set; } = true;
     public bool ShowCard { get; set; } = true;
-    public bool StartWithWindows { get; set; }
     public string Theme { get; set; } = Themes.Enamel.Name;
     public bool Welcomed { get; set; }
 

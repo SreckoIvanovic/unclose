@@ -16,7 +16,11 @@ internal static class Skin
     public static Theme Current { get; private set; } = Themes.Enamel;
 
     /// <summary>How much larger people want their text (Settings, Accessibility, Text size).</summary>
-    public static double TextScale { get; set; } = 1;
+    public static double TextScale { get; internal set; } = 1;
+
+    /// <summary>Whether a contrast theme of Windows is on. Those colors come before ours.</summary>
+    public static bool HighContrast => PretendContrast ?? SystemParameters.HighContrast;
+    internal static bool? PretendContrast { get; set; } // for tests
 
     public static event Action? Changed;
 
@@ -29,7 +33,7 @@ internal static class Skin
     /// <summary>Again, because Windows itself may look different now.</summary>
     public static void Refresh()
     {
-        Current = SystemParameters.HighContrast ? OfWindows() : Chosen;
+        Current = HighContrast ? OfWindows() : Chosen;
         var r = Application.Current.Resources;
         foreach (var (name, color) in Colors(Current)) r[name] = Brush(color);
         r["Hover"] = Brush(Current.Raised);
@@ -38,7 +42,7 @@ internal static class Skin
         Changed?.Invoke();
     }
 
-    /// <summary>Asks Windows how large text should be. False when it didn't say.</summary>
+    /// <summary>Asks Windows how large text should be.</summary>
     public static void ReadTextScale()
     {
         try { TextScale = Math.Clamp(new Windows.UI.ViewManagement.UISettings().TextScaleFactor, 1, 2.25); }
@@ -69,8 +73,16 @@ internal static class Skin
     }
 
     /// <summary>Makes the content of a window as large as Windows says text should be.</summary>
-    public static void Scale(FrameworkElement content) =>
-        content.LayoutTransform = TextScale == 1 ? Transform.Identity : new ScaleTransform(TextScale, TextScale);
+    /// <param name="width">What the content needs at least, so that it never gets larger than the screen.</param>
+    /// <param name="height">The same, when it can't scroll.</param>
+    /// <returns>How much larger it is now.</returns>
+    public static double Scale(FrameworkElement content, double width = 0, double height = 0)
+    {
+        var room = SystemParameters.WorkArea;
+        double scale = Math.Max(1, Math.Min(TextScale, Math.Min(width > 0 ? room.Width / width : TextScale, height > 0 ? room.Height / height : TextScale)));
+        content.LayoutTransform = scale == 1 ? Transform.Identity : new ScaleTransform(scale, scale);
+        return scale;
+    }
 
     /// <summary>A title bar that goes with the theme, now and after another one is chosen.</summary>
     public static void TitleBar(Window window)
@@ -80,7 +92,7 @@ internal static class Skin
             int dark = Current.IsDark ? 1 : 0, color = Current.Back.R | Current.Back.G << 8 | Current.Back.B << 16;
             var h = new WindowInteropHelper(window).Handle;
             _ = Win32.DwmSetWindowAttribute(h, Win32.DWMWA_USE_IMMERSIVE_DARK_MODE, ref dark, sizeof(int));
-            if (!SystemParameters.HighContrast) _ = Win32.DwmSetWindowAttribute(h, Win32.DWMWA_CAPTION_COLOR, ref color, sizeof(int)); // Windows 11 only
+            if (!HighContrast) _ = Win32.DwmSetWindowAttribute(h, Win32.DWMWA_CAPTION_COLOR, ref color, sizeof(int)); // Windows 11 only
         }
         window.SourceInitialized += (_, _) => Apply();
         Changed += Apply;

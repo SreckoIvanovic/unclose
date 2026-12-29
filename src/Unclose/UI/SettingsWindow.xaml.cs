@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Windows;
 using System.Windows.Automation;
+using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
@@ -21,8 +22,9 @@ public partial class SettingsWindow : Window
 
     /// <param name="change">Applies and saves one change.</param>
     /// <param name="tryShortcut">Switches to a shortcut, false when another program has it.</param>
+    /// <param name="autoStart">Starting with Windows, which only Windows knows about: asks, or switches it, and says how it is now.</param>
     /// <param name="typingShortcut">Says when keys are being typed into the shortcut box.</param>
-    public SettingsWindow(Settings settings, Action<Action<Settings>> change, Func<string, bool> tryShortcut, Action<bool> typingShortcut)
+    public SettingsWindow(Settings settings, Action<Action<Settings>> change, Func<string, bool> tryShortcut, Action<bool> typingShortcut, Func<bool?, Task<bool>> autoStart)
     {
         InitializeComponent();
         (_change, _tryShortcut, _typingShortcut, _shortcut) = (change, tryShortcut, typingShortcut, settings.Shortcut);
@@ -51,14 +53,13 @@ public partial class SettingsWindow : Window
 
         KeepSwitch.IsChecked = settings.KeepAfterRestart;
         CardSwitch.IsChecked = settings.ShowCard;
-        AutoStartSwitch.IsChecked = settings.StartWithWindows;
         ExcludedBox.Text = string.Join(Environment.NewLine, settings.Excluded);
         OwnBox.Text = string.Join(Environment.NewLine, settings.OwnShortcut);
         VersionText.Text = "Unclose " + Assembly.GetExecutingAssembly().GetName().Version?.ToString(3);
 
         OnSwitch(KeepSwitch, on => _change(s => s.KeepAfterRestart = on));
         OnSwitch(CardSwitch, on => _change(s => s.ShowCard = on));
-        OnSwitch(AutoStartSwitch, on => _change(s => s.StartWithWindows = on));
+        LoadAutoStart(autoStart);
         _typed.Tick += (_, _) => SaveLists();
         ExcludedBox.TextChanged += (_, _) => { _typed.Stop(); _typed.Start(); };
         OwnBox.TextChanged += (_, _) => { _typed.Stop(); _typed.Start(); };
@@ -74,9 +75,28 @@ public partial class SettingsWindow : Window
     {
         // A contrast theme of Windows comes before ours, so then there is nothing to choose
         ThemeName.Text = Skin.Current.Name;
-        ThemeText.Text = SystemParameters.HighContrast ? "Unclose uses the colors of the contrast theme in Windows." : Skin.Current.Description;
-        ThemeChoices.Visibility = SystemParameters.HighContrast ? Visibility.Collapsed : Visibility.Visible;
+        ThemeText.Text = Skin.HighContrast ? "Unclose uses the colors of the contrast theme in Windows." : Skin.Current.Description;
+        ThemeChoices.Visibility = Skin.HighContrast ? Visibility.Collapsed : Visibility.Visible;
     }
+
+    private async void LoadAutoStart(Func<bool?, Task<bool>> autoStart)
+    {
+        AutoStartSwitch.IsEnabled = false;
+        AutoStartSwitch.IsChecked = await autoStart(null);
+        AutoStartSwitch.IsEnabled = true;
+        OnSwitch(AutoStartSwitch, async on =>
+        {
+            if (!on) { if (await autoStart(false)) AutoStartSwitch.IsChecked = true; return; }
+            bool refused = !await autoStart(true);
+            AutoStartHint.Visibility = refused ? Visibility.Visible : Visibility.Collapsed;
+            if (!refused) return;
+            AutoStartSwitch.IsChecked = false;
+            Announce(AutoStartHint);
+        });
+    }
+
+    /// <summary>Has a screen reader read a text that just changed.</summary>
+    private static void Announce(TextBlock text) => UIElementAutomationPeer.CreatePeerForElement(text)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
 
     /// <summary>Not Click: a screen reader turns a switch without clicking it.</summary>
     internal static void OnSwitch(ToggleButton button, Action<bool> turned)
@@ -115,5 +135,9 @@ public partial class SettingsWindow : Window
         ShortcutBox.Text = _shortcut;
     }
 
-    private void ShowHint(string? problem) => ShortcutHint.Text = problem ?? "Press to reopen, hold to pick from a list";
+    private void ShowHint(string? problem)
+    {
+        ShortcutHint.Text = problem ?? "Press to reopen, hold to pick from a list";
+        if (problem != null) Announce(ShortcutHint);
+    }
 }

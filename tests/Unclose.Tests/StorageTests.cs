@@ -21,7 +21,7 @@ public sealed class StorageTests : IDisposable
         Assert.Equal("Ctrl+Shift+T", s.Shortcut);
         Assert.Equal(25, s.Remember);
         Assert.True(s.KeepAfterRestart);
-        Assert.False(s.StartWithWindows);
+        Assert.Equal("Enamel", s.Theme);
         Assert.Contains("Code", s.OwnShortcut);
         Assert.False(File.Exists(FilePath));
     }
@@ -43,7 +43,7 @@ public sealed class StorageTests : IDisposable
     [Fact]
     public void Strange_values_are_put_right()
     {
-        File.WriteAllText(FilePath, """{ "Remember": -5, "Excluded": null, "OwnShortcut": null, "Shortcut": null, "FromANewerVersion": 1 }""");
+        File.WriteAllText(FilePath, """{ "Remember": -5, "Excluded": null, "OwnShortcut": null, "Shortcut": null, "Theme": "Marble", "FromANewerVersion": 1 }""");
 
         var s = Settings.Load(FilePath);
 
@@ -51,6 +51,7 @@ public sealed class StorageTests : IDisposable
         Assert.Empty(s.Excluded);
         Assert.NotEmpty(s.OwnShortcut);
         Assert.Equal(Shortcut.Default, s.Shortcut);
+        Assert.Equal("Enamel", s.Theme);
     }
 
     [Theory]

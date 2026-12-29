@@ -223,7 +223,7 @@
                         <ScrollViewer x:Name="Scroller" Focusable="False" CanContentScroll="False"
                                       HorizontalScrollBarVisibility="{TemplateBinding ScrollViewer.HorizontalScrollBarVisibility}"
                                       VerticalScrollBarVisibility="{TemplateBinding ScrollViewer.VerticalScrollBarVisibility}">
-                            <ItemsPresenter/>
+                            <ItemsPresenter Margin="{TemplateBinding Padding}"/>
                         </ScrollViewer>
                     </ControlTemplate>
                 </ListBox.Template>

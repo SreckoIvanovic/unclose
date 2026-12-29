@@ -11,5 +11,6 @@ public partial class WatchWindow : Window
         InitializeComponent();
         Notes.ItemsSource = notes;
         Skin.TitleBar(this);
+        Skin.Scale(All);
     }
 }

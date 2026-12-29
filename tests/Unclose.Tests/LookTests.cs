@@ -111,12 +111,75 @@ public class LookTests
     public void The_settings_fit_on_a_small_screen(string theme) => Ui.Run(() =>
     {
         Skin.Use(Themes.Find(theme));
-        var window = new SettingsWindow(new Settings { Theme = theme }, _ => { }, _ => true, _ => { }) { MaxHeight = double.PositiveInfinity };
+        var window = new SettingsWindow(new Settings { Theme = theme }, _ => { }, _ => true, _ => { }, _ => Task.FromResult(false)) { MaxHeight = double.PositiveInfinity };
         var picture = DrawInside(window);
         Assert.InRange(picture.PixelHeight / 2, 400, 700);
         Assert.InRange(picture.PixelWidth / 2, 600, 900);
         Ui.Keep(picture, $"settings-{theme}");
         Ui.Keep(DrawInside(new WelcomeWindow("Ctrl+Shift+T", cameBack: false)), $"welcome-{theme}");
         Ui.Keep(DrawInside(new WelcomeWindow("Ctrl+Shift+T", cameBack: true)), $"welcome-back-{theme}");
+    });
+
+    private static void With(double textScale, bool contrast, Action check) => Ui.Run(() =>
+    {
+        (Skin.TextScale, Skin.PretendContrast) = (textScale, contrast);
+        try { check(); }
+        finally { (Skin.TextScale, Skin.PretendContrast) = (1, null); Skin.Use(Themes.Enamel); }
+    });
+
+    [Theory, MemberData(nameof(Names))]
+    public void The_largest_text_still_fits_on_the_screen(string theme) => With(2.25, false, () =>
+    {
+        var room = SystemParameters.WorkArea;
+        var many = Enumerable.Range(0, 10).Select(i => Items[i % Items.Length] with { Id = Guid.NewGuid() }).ToList();
+        var list = DrawInside(List(theme, many), Desk, scale: 1);
+        Ui.Keep(list, $"large-list-{theme}");
+        Assert.True(list.PixelWidth <= room.Width + 1 && list.PixelHeight <= room.Height + 1, $"The list is {list.PixelWidth} x {list.PixelHeight}, the screen {room.Width} x {room.Height}");
+        foreach (var (name, message) in Messages)
+        {
+            var face = Face(theme, message);
+            Skin.Scale(face);
+            var card = Ui.Draw(face, 1, Desk);
+            Assert.True(card.PixelWidth <= room.Width && card.PixelHeight <= room.Height / 1.5, $"The card '{name}' is {card.PixelWidth} x {card.PixelHeight}");
+            if (name == "long") Ui.Keep(card, $"large-card-{theme}");
+        }
+    });
+
+    [Fact]
+    public void A_contrast_theme_of_Windows_comes_first() => With(1, true, () =>
+    {
+        Skin.Use(Themes.Neon);
+        Assert.Equal("Windows", Skin.Current.Name);
+        Assert.Equal("Neon", Skin.Chosen.Name);
+        Assert.Equal(SystemColors.WindowColor, ((SolidColorBrush)Application.Current.Resources["Board"]).Color);
+        foreach (var (name, message) in Messages) Ui.Keep(Ui.Draw(Face("Neon", message), behind: Desk), $"contrast-card-{name}");
+        Ui.Keep(DrawInside(List("Neon", Items, 2), Desk), "contrast-list");
+        Ui.Keep(DrawInside(new SettingsWindow(new Settings(), _ => { }, _ => true, _ => { }, _ => Task.FromResult(true))), "contrast-settings");
+    });
+
+    /// <summary>What a screen reader says about everything the Tab and arrow keys can reach.</summary>
+    [Fact]
+    public void Everything_has_a_name() => Ui.Run(() =>
+    {
+        foreach (var window in new Window[]
+        {
+            new SettingsWindow(new Settings(), _ => { }, _ => true, _ => { }, _ => Task.FromResult(false)),
+            new WelcomeWindow("Ctrl+Shift+T", cameBack: true), new WatchWindow([]), List("Paper", Items), List("Reel", Items),
+        })
+        {
+            var content = (FrameworkElement)window.Content;
+            DrawInside(window, scale: 1);
+            var all = Everything(content).OfType<Control>().Where(c => c is { Focusable: true, IsVisible: true } && c is not (ScrollViewer or ContextMenu)).ToList();
+            Assert.NotEmpty(all.Where(_ => window is not WatchWindow).DefaultIfEmpty());
+            foreach (var c in all)
+                Assert.False(string.IsNullOrWhiteSpace(System.Windows.Automation.Peers.UIElementAutomationPeer.CreatePeerForElement(c)?.GetName()), $"{window.GetType().Name}: a {c.GetType().Name} '{c.Name}' has no name");
+        }
+
+        static IEnumerable<DependencyObject> Everything(DependencyObject from)
+        {
+            yield return from;
+            for (int i = 0; i < VisualTreeHelper.GetChildrenCount(from); i++)
+                foreach (var x in Everything(VisualTreeHelper.GetChild(from, i))) yield return x;
+        }
     });
 }

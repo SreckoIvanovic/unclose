@@ -2,7 +2,7 @@ using System.Collections.ObjectModel;
 using System.IO;
 using System.Windows;
 using System.Windows.Interop;
-using System.Windows.Media;
+using Microsoft.Win32;
 using Unclose.Core;
 using Unclose.Native;
 using Unclose.Services;
@@ -58,7 +58,7 @@ public partial class App : Application
         _settings = Settings.Load(AppFolder.Settings);
         Skin.ReadTextScale();
         Skin.Use(Themes.Find(_settings.Theme));
-        SystemParameters.StaticPropertyChanged += (_, x) => { if (x.PropertyName == nameof(SystemParameters.HighContrast)) Dispatcher.BeginInvoke(Skin.Refresh); };
+        SystemEvents.UserPreferenceChanged += OnWindowsLooksDifferent;
 
         _list.Capacity = _settings.Remember;
         if (_settings.KeepAfterRestart && JsonFile.Read<List<ClosedItem>>(AppFolder.ClosedList) is { } saved) _list.Load(saved);
@@ -98,6 +98,7 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        SystemEvents.UserPreferenceChanged -= OnWindowsLooksDifferent;
         _hotkey?.Dispose();
         _tray?.Dispose();
         _watcher?.Dispose();
@@ -115,6 +116,13 @@ public partial class App : Application
         TellWatcher();
         handled = true;
         return msg == WM_QUERYENDSESSION ? 1 : 0; // 1: go ahead
+    }
+
+    /// <summary>A contrast theme was turned on or off, or replaced by another one.</summary>
+    private void OnWindowsLooksDifferent(object sender, UserPreferenceChangedEventArgs e)
+    {
+        if (e.Category is UserPreferenceCategory.Accessibility or UserPreferenceCategory.Color or UserPreferenceCategory.General or UserPreferenceCategory.VisualStyle)
+            Dispatcher.BeginInvoke(() => { if (Skin.HighContrast || !ReferenceEquals(Skin.Current, Skin.Chosen)) Skin.Refresh(); });
     }
 
     private void TellWatcher() => _watcher!.Options = new WatchOptions([.. _settings.Excluded], _paused, _shuttingDown);
@@ -230,6 +238,7 @@ public partial class App : Application
     private void Say(CardMessage message)
     {
         if (!_settings.ShowCard) return;
+        Skin.ReadTextScale();
         (_card ??= new CardWindow()).Display(message);
     }
 
@@ -252,7 +261,8 @@ public partial class App : Application
 
     private void ShowWelcome(bool cameBack, Point at = default)
     {
-        var w = new WelcomeWindow(_settings.Shortcut, cameBack, on => Change(s => s.StartWithWindows = on));
+        Skin.ReadTextScale();
+        var w = new WelcomeWindow(_settings.Shortcut, cameBack, AutoStart.SetAsync);
         if (cameBack)
         {
             w.WindowStartupLocation = WindowStartupLocation.Manual;
@@ -272,6 +282,7 @@ public partial class App : Application
     {
         if (_watchWindow == null)
         {
+            Skin.ReadTextScale();
             _watchWindow = new WatchWindow(_notes);
             _watchWindow.Closed += (_, _) => _watchWindow = null;
             _watchWindow.Show();
@@ -283,9 +294,11 @@ public partial class App : Application
     {
         if (_settingsWindow == null)
         {
+            Skin.ReadTextScale();
             _settingsWindow = new SettingsWindow(_settings, Change,
                 tryShortcut: text => { bool ok = _hotkey!.Set(text, _settings.OwnShortcut); if (ok) Change(s => s.Shortcut = text); return ok; },
-                typingShortcut: on => _hotkey!.Suspended = on);
+                typingShortcut: on => _hotkey!.Suspended = on,
+                autoStart: on => on == null ? AutoStart.IsOnAsync() : AutoStart.SetAsync(on.Value));
             _settingsWindow.Closed += (_, _) => _settingsWindow = null;
             _settingsWindow.Show();
         }
@@ -302,7 +315,6 @@ public partial class App : Application
     /// <summary>Makes one change, saves it and puts it to work.</summary>
     private void Change(Action<Settings> change)
     {
-        bool startedBefore = _settings.StartWithWindows;
         var (shortcutBefore, ownBefore) = (_settings.Shortcut, _settings.OwnShortcut);
         change(_settings);
         JsonFile.Write(AppFolder.Settings, _settings);
@@ -312,7 +324,6 @@ public partial class App : Application
         SaveList();
         TellWatcher();
         if (shortcutBefore == _settings.Shortcut && !ownBefore.SequenceEqual(_settings.OwnShortcut)) _hotkey?.Set(_settings.Shortcut, _settings.OwnShortcut);
-        if (startedBefore != _settings.StartWithWindows) AutoStart.Apply(_settings.StartWithWindows);
         if (Skin.Chosen.Name != _settings.Theme) Skin.Use(Themes.Find(_settings.Theme));
         _tray?.Refresh();
     }

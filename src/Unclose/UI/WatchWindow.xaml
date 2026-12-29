@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="What Unclose sees" Width="640" Height="460" MinWidth="420" MinHeight="260" WindowStartupLocation="CenterScreen"
         Background="{DynamicResource Back}" Foreground="{DynamicResource Text}" FontFamily="{StaticResource TextFont}" FontSize="13" UseLayoutRounding="True">
-    <Grid Margin="20,16,20,16">
+    <Grid x:Name="All" Margin="20,16,20,16">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
@@ -13,7 +13,7 @@
         <ItemsControl x:Name="Notes" Grid.Row="1">
             <ItemsControl.Template>
                 <ControlTemplate TargetType="ItemsControl">
-                    <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="True">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="True" AutomationProperties.Name="Windows that went away">
                         <ItemsPresenter/>
                     </ScrollViewer>
                 </ControlTemplate>
