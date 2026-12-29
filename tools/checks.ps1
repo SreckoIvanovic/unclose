@@ -43,7 +43,8 @@ function Wait-Log([string]$Text, [double]$Seconds, [int]$Times = 1) {
 }
 
 function New-Folder {
-    $folder = Join-Path ([IO.Path]::GetTempPath()) "unclose-$([guid]::NewGuid().ToString('n'))"
+    # Not GetTempPath: on GitHub that is a short name (RUNNER~1), and File Explorer says the long one
+    $folder = Join-Path "$env:LOCALAPPDATA\Temp" "unclose-$([guid]::NewGuid().ToString('n'))"
     New-Item -ItemType Directory $folder | Out-Null
     $folder
 }

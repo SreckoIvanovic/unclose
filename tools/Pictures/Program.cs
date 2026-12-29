@@ -2,6 +2,7 @@
 // real ones; the desktop and the windows on it are stand-ins (Props.cs).
 //
 //   dotnet run -c Release --project tools/Pictures -- pictures <folder>
+//   dotnet run -c Release --project tools/Pictures -- hero <folder>                 one picture without words, for the top of a Store page
 //   dotnet run -c Release --project tools/Pictures -- film <folder> [from] [to]     60 frames a second, 1920 x 1080
 //   dotnet run -c Release --project tools/Pictures -- short <folder>                the beginning of it, smaller, for the README
 using System.IO;
@@ -43,9 +44,10 @@ internal static class Program
         switch (args[0])
         {
             case "pictures": Pictures(folder); break;
+            case "hero": Stage.Save(Hero().Picture(1.5), Path.Combine(folder, "hero.png")); break;
             case "film": Frames(Film(), folder, 60, 1.5, args.Length > 2 ? int.Parse(args[2]) : 0, args.Length > 3 ? int.Parse(args[3]) : int.MaxValue); break;
             case "short": Frames(Short(), folder, 20, 0.75, 0, int.MaxValue); break;
-            default: throw new ArgumentException("pictures, film or short?");
+            default: throw new ArgumentException("pictures, hero, film or short?");
         }
     }
 
@@ -155,8 +157,8 @@ internal static class Program
             var line = Props.Text("Free and open source. The list never leaves your computer.", 24, Props.B("#38524A"));
             dc.DrawText(line, new Point(640 - line.Width / 2, 446));
         }), 0, 0, 1280, 720, open: false);
-        s.At(t + 0.4, () => s.ShowIcon(end, 0));
-        s.Tween(t + 0.5, 0.4, p => { end.Shown = p; s.ShowIcon(end, p); });
+        s.At(t + 0.4, () => s.ShowIcon(0));
+        s.Tween(t + 0.5, 0.4, p => { end.Shown = p; s.ShowIcon(p); });
         s.Sound(t + 0.6, "bell");
         s.Length = t + 3.6;
         return s;
@@ -168,7 +170,7 @@ internal static class Program
         }
     }
 
-    private static void ShowIcon(this Stage s, Prop _, double shown)
+    private static void ShowIcon(this Stage s, double shown)
     {
         if (s.Tag is not Image image)
         {
@@ -242,6 +244,20 @@ internal static class Program
         }
 
         void Keep(string name) { Still(s); Stage.Save(s.Picture(1.5), Path.Combine(folder, name + ".png")); }
+    }
+
+    private static Stage Hero()
+    {
+        var s = new Stage();
+        s.Window(Props.PlayerWindow(400, 260), 60, 330, 400, 260);
+        s.Window(Props.DocumentWindow(470, 420, ""), 120, 190, 470, 420);
+        s.Window(Props.FolderWindow(640, 430, "", "", ""), 200, 90, 640, 430);
+        s.ShowIcon(1);
+        var icon = (Image)s.Tag;
+        icon.Width = 380;
+        Canvas.SetLeft(icon, 830);
+        Canvas.SetTop(icon, 190);
+        return s;
     }
 
     private static Stage Scene(string title, string under = "", bool keys = false)

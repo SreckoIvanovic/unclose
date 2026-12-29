@@ -79,14 +79,16 @@ try {
     Wait-Until { Find-Window 'Unclose sample files' } 20 'The sample program did not come back.'
     Wait-Until { Test-Path $mark } 5 'It came back inside of the package.'
     Save-Screen 'package-reopened'
+    Wait-Log 'Reopened Program: Done' 20
     Get-Process 'Unclose sample' | Stop-Process
 
     '--- a folder'
     $folder = New-Folder
-    $null = Open-Window 'explorer.exe' "$(Split-Path $folder -Leaf)*" "`"$folder`""
     $shell = New-Object -ComObject Shell.Application
     function Get-Mine { @($shell.Windows()) | Where-Object { $_.Document.Folder.Self.Path -eq $folder } }
-    Assert (Get-Mine) 'The folder did not open.'
+    Start-Process explorer.exe -ArgumentList "`"$folder`""
+    Wait-Until { Get-Mine } 30 'The folder did not open.'
+    Start-Sleep 3
     $before = Measure-Log 'kept'
     (Get-Mine).Quit()
     Wait-Log 'kept' 10 -Times ($before + 1)

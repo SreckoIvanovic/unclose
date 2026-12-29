@@ -119,7 +119,7 @@ static class Program
     /// <summary>What the whole screen shows, to find out what went wrong. Only on the computers that GitHub tests on: nobody's windows are there.</summary>
     static void Look(string name)
     {
-        if (Environment.GetEnvironmentVariable("CI") == null) return;
+        if (!OnGitHub) return;
         var all = Screen.PrimaryScreen!.Bounds;
         using var picture = new Bitmap(all.Width, all.Height);
         using (var g = Graphics.FromImage(picture)) g.CopyFromScreen(all.Location, Point.Empty, all.Size);
@@ -129,6 +129,7 @@ static class Program
     // ---- Tests ----
 
     /// <summary>File Explorer has tabs since Windows 11 22H2.</summary>
+    static readonly bool OnGitHub = Environment.GetEnvironmentVariable("CI") != null;
     static readonly bool HasTabs = Environment.OSVersion.Version.Build >= 22621;
 
     static async Task Folders()
@@ -427,7 +428,7 @@ static class Program
         Check("Word is closed", Word() == 0);
     }
 
-    private static readonly Color Plain = Color.FromArgb(58, 66, 84);
+    private static readonly Color Plain = Color.FromArgb(180, 90, 170); // no theme has anything like it
 
     /// <summary>Covers the whole screen, so that pictures show only our own windows.</summary>
     static Form Backdrop()
@@ -452,7 +453,9 @@ static class Program
         using var picture = new Bitmap(area.Width, area.Height);
         using (var g = Graphics.FromImage(picture)) g.CopyFromScreen(area.Location, Point.Empty, area.Size);
         bool Backdrop(int x, int y) => picture.GetPixel(x, y) is var c && Math.Abs(c.R - Plain.R) + Math.Abs(c.G - Plain.G) + Math.Abs(c.B - Plain.B) < 60;
-        if (!Backdrop(1, 1) || !Backdrop(area.Width - 2, 1) || !Backdrop(1, area.Height - 2) || !Backdrop(area.Width - 2, area.Height - 2))
+        // With a contrast theme, Windows draws a border all around, up to the corners
+        if (OnGitHub && SystemInformation.HighContrast) { }
+        else if (!Backdrop(1, 1) || !Backdrop(area.Width - 2, 1) || !Backdrop(1, area.Height - 2) || !Backdrop(area.Width - 2, area.Height - 2))
             return false;
         int seen = 0, looked = 0;
         for (int x = 0; x < area.Width; x += 5) for (int y = 0; y < area.Height; y += 5) { looked++; if (!Backdrop(x, y)) seen++; }
@@ -786,7 +789,7 @@ static class Program
     /// </summary>
     static async Task Firefox()
     {
-        if (Environment.GetEnvironmentVariable("CI") == null || InPrograms(@"Mozilla Firefox\firefox.exe") is not { } firefox) { Console.WriteLine("   skipped: no Firefox to try things with"); return; }
+        if (!OnGitHub || InPrograms(@"Mozilla Firefox\firefox.exe") is not { } firefox) { Console.WriteLine("   skipped: no Firefox to try things with"); return; }
         string page1 = Path.Combine(Work, "one.html"), page2 = Path.Combine(Work, "two.html");
         File.WriteAllText(page1, "<title>Unclose test one</title>one"); File.WriteAllText(page2, "<title>Unclose test two</title>two");
         // A new Firefox first wants its terms to be read, and lets no key through until then
