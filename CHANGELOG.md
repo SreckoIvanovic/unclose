@@ -1,0 +1,14 @@
+# Changelog
+
+## 1.0.0 - not released yet
+
+The first version.
+
+- `Ctrl+Shift+T` reopens the last closed program, document or folder, in the same place and size. Press it again for the one before.
+- File Explorer windows come back with all their tabs, and a closed tab goes back into its window.
+- Word, Excel and PowerPoint come back with the exact document, even when several were open.
+- Hold the shortcut for a list of the last ten, and bring back everything that was closed within the same minute with one button.
+- Eight themes: a shop sign in enamel or neon, a card drawer in wood or steel, a tape in dark or light, and a plain card in dark or light.
+- Browsers, code editors and Windows Terminal keep the shortcut for their own tabs. That list can be changed.
+- Follows the contrast themes, the text size and the animation setting of Windows, and works with the keyboard and with screen readers.
+- The list stays on the computer. The app has no network code.

@@ -33,6 +33,11 @@ static class SampleWindow
                 tray.FormClosing += (_, e) => { e.Cancel = true; tray.Hide(); };
                 Application.Run(tray);
                 break;
+            case "files":
+                // A program with files of its own. See tools/try-package.ps1.
+                File.WriteAllText(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Unclose sample.txt"), "");
+                Application.Run(Make("Unclose sample files"));
+                break;
             case "self-hiding":
                 // Hides although nobody touched it
                 var shy = Make("Unclose sample shy");

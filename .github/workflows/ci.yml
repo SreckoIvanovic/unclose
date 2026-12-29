@@ -4,13 +4,18 @@ on:
   push:
     branches: [main]
   pull_request:
-  workflow_dispatch:
+  workflow_dispatch: # by hand: also prepares a release
+    inputs:
+      draft:
+        description: Create a draft of the release. Without this, everything is only tried out.
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -27,3 +32,102 @@ jobs:
         run: dotnet build tests/Unclose.Tests -c Release -warnaserror
       - name: Test
         run: dotnet test tests/Unclose.Tests -c Release --no-build --logger "console;verbosity=normal"
+        env:
+          UNCLOSE_PICTURES: ${{ github.workspace }}/pictures
+      - name: Keep the drawings of every theme
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: Every theme, drawn
+          path: pictures
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Build Unclose.exe
+        run: dotnet publish src/Unclose -c Release -r win-x64 -o publish
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Unclose
+          path: publish/Unclose.exe
+          if-no-files-found: error
+          retention-days: 3
+
+  # The finished app on a real desktop: it opens windows, closes them, presses the real shortcut and looks at what came back.
+  life:
+    name: ${{ matrix.part }}, on ${{ matrix.os }}
+    needs: test
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-2022] # the older one is close to Windows 10: its File Explorer has no tabs
+        part: [Folders and programs, Every theme, With a contrast theme and larger text, Browsers, The settings, From installing to removing, As a package for the Store]
+        include:
+          - { part: Folders and programs, tests: "'forget', 'folders folders-back programs programs-back together special', 'notepad maximized', 'shutdown'" }
+          - { part: Every theme, tests: "'screens', 'looks'" }
+          - { part: With a contrast theme and larger text, tests: "'screens'" }
+          - { part: Browsers, tests: "'browser', 'edge', 'firefox'" }
+          - { part: The settings, tests: "'start', 'menu', 'shortcut', 'settings', 'rules', 'handover'" }
+          - { part: From installing to removing, run: ./tools/try-install.ps1 -Pictures pictures }
+          - { part: As a package for the Store, run: ./tools/try-package.ps1 -Pictures pictures }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/download-artifact@v8
+        with:
+          name: Unclose
+          path: publish
+      - name: Build the live tests
+        run: dotnet build tests/Unclose.LiveTests -c Release
+      - name: Turn on a contrast theme and larger text in Windows
+        if: matrix.part == 'With a contrast theme and larger text'
+        run: ./tools/easier-to-see.ps1
+      - name: Turn on animations, which a server doesn't have but everybody else does
+        if: matrix.part != 'With a contrast theme and larger text'
+        run: ./tools/turn-on-animations.ps1
+      - name: Try it
+        shell: powershell # the one that comes with Windows, like for everybody who installs it
+        run: ${{ matrix.run || format('./tools/try-live.ps1 -Exe publish/Unclose.exe -Tests {0} -Pictures pictures', matrix.tests) }}
+      - name: Keep pictures of the screen
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.part }} on ${{ matrix.os }}
+          path: pictures
+          if-no-files-found: ignore
+          retention-days: 14
+
+  release:
+    name: Prepare a release
+    if: github.event_name == 'workflow_dispatch'
+    needs: [test, life]
+    runs-on: windows-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # creates the draft
+      id-token: write # these two sign where the file was built
+      attestations: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: Unclose
+      - name: Write the text
+        run: |
+          ./tools/release-notes.ps1 -Exe Unclose.exe -Final:$${{ inputs.draft }} | Out-File notes.md -Encoding utf8
+          Get-Content notes.md | Out-File $env:GITHUB_STEP_SUMMARY -Encoding utf8
+      - name: Sign where it was built
+        if: inputs.draft
+        uses: actions/attest@v4
+        with:
+          subject-path: Unclose.exe
+      # Nobody else sees the draft. It is published by hand, and only that creates the tag.
+      - name: Create the draft
+        if: inputs.draft
+        run: |
+          $version = (Get-Item Unclose.exe).VersionInfo.ProductVersion -replace '\+.*$'
+          gh release create "v$version" Unclose.exe --draft --target $env:GITHUB_SHA --title "Unclose $version" --notes-file notes.md
+        env:
+          GH_TOKEN: ${{ github.token }}

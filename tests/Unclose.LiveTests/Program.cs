@@ -84,8 +84,13 @@ static class Program
                     "handover" => Handover(),
                     "desktops" => Desktops(),
                     "store-back" => StoreBack(),
-                    "browser" => Browser(),
+                    "browser" => Browser("chrome", @"Google\Chrome\Application\chrome.exe"),
+                    "edge" => Browser("msedge", @"Microsoft\Edge\Application\msedge.exe"),
+                    "firefox" => Firefox(),
                     "screens" => Screens(),
+                    "looks" => Looks(),
+                    "together" => Together(),
+                    "start" => StartWithWindows(),
                     "word" => Office("Word.Application", "WINWORD", ".docx", "OpusApp"),
                     "excel" => Office("Excel.Application", "EXCEL", ".xlsx", "XLMAIN"),
                     "powerpoint" => Office("PowerPoint.Application", "POWERPNT", ".pptx", "PPTFrameClass"),
@@ -103,8 +108,12 @@ static class Program
 
     // ---- Tests ----
 
+    /// <summary>File Explorer has tabs since Windows 11 22H2.</summary>
+    static readonly bool HasTabs = Environment.OSVersion.Version.Build >= 22621;
+
     static async Task Folders()
     {
+        if (!HasTabs) { await FoldersWithoutTabs(); return; }
         var w = await OpenFolder("Alpha");
         await AddTab(w, "Beta"); await AddTab(w, "Gamma");
         await Task.Delay(1500);
@@ -126,8 +135,39 @@ static class Program
         await Until(() => Count() == before + 4);
     }
 
+    /// <summary>Windows 10: every folder has a window of its own, and tabs from a list that was made elsewhere become windows.</summary>
+    static async Task FoldersWithoutTabs()
+    {
+        Console.WriteLine("   this File Explorer has no tabs");
+        var w = await OpenFolder("Alpha");
+        Win32.SetWindowPos(w, 0, 200, 100, 700, 500, Win32.SWP_NOZORDER);
+        await Task.Delay(2000);
+        var place = Placement.Read(w);
+        int before = Count();
+        CloseWindow(w);
+        Check("a closed folder is on the list", await Until(() => Count() == before + 1 && Last() is { Kind: ClosedKind.FolderWindow, Folders.Count: 1 } i && Is(i.Folders[0], "Alpha")), Show(Last()));
+        Press();
+        var old = w;
+        Check("and comes back", await Until(() => (w = Explorer.Tabs().Find(t => Is(t.Folder, "Alpha"))?.Window ?? 0) != 0 && w != old, 10000));
+        Check("to the same place", await Until(() => Placement.Read(w) == place, 3000), $"{Placement.Read(w)?.Bounds} instead of {place?.Bounds}");
+        await Task.Delay(1700);
+        CloseWindow(w);
+        await Task.Delay(1500);
+
+        _app.Kill();
+        await _app.WaitForExitAsync();
+        JsonFile.Write(Path.Combine(Data, "closed.json"), new List<ClosedItem> { new() { Kind = ClosedKind.FolderWindow, Folders = [Path.Combine(Work, "Beta"), Path.Combine(Work, "Gamma")], ClosedAt = DateTime.UtcNow } });
+        await StartApp();
+        Press();
+        Check("two tabs become two windows", await Until(() => Explorer.Tabs().Count(t => Is(t.Folder, "Beta") || Is(t.Folder, "Gamma")) == 2, 15000));
+        await Task.Delay(1700);
+        foreach (var t in Explorer.Tabs().Where(t => Is(t.Folder, "Beta") || Is(t.Folder, "Gamma"))) CloseWindow(t.Window);
+        await Task.Delay(1500);
+    }
+
     static async Task FoldersBack(int times)
     {
+        if (!HasTabs) { Console.WriteLine("   skipped: this File Explorer has no tabs"); return; }
         var w = await OpenFolder("Alpha");
         await AddTab(w, "Beta"); await AddTab(w, "Gamma");
         Win32.SetWindowPos(w, 0, 300, 120, 900, 560, Win32.SWP_NOZORDER);
@@ -377,9 +417,15 @@ static class Program
         return form;
     }
 
+    /// <summary>In front of the backdrop, which is in front of everything else.</summary>
+    static void ToFront(IntPtr window, bool stay = true) => Win32.SetWindowPos(window, stay ? -1 : -2, 0, 0, 0, 0, Win32.SWP_NOMOVE | Win32.SWP_NOSIZE | Win32.SWP_NOACTIVATE);
+
     static bool IsOurs(IntPtr window) => Win32.ProcessOf(window) is var p && (p == _app.Id || p == Environment.ProcessId);
 
-    /// <summary>Saves nothing unless all four corners show the backdrop: the screen of the person at the computer is none of our business.</summary>
+    /// <summary>
+    /// Saves nothing unless all four corners show the backdrop: the screen of the person at the computer is none of our business.
+    /// A picture of nothing but the backdrop is a failure too.
+    /// </summary>
     static bool SavePicture(Rectangle area, string name)
     {
         area.Intersect(Screen.PrimaryScreen!.Bounds);
@@ -388,6 +434,9 @@ static class Program
         bool Backdrop(int x, int y) => picture.GetPixel(x, y) is var c && Math.Abs(c.R - Plain.R) + Math.Abs(c.G - Plain.G) + Math.Abs(c.B - Plain.B) < 60;
         if (!Backdrop(1, 1) || !Backdrop(area.Width - 2, 1) || !Backdrop(1, area.Height - 2) || !Backdrop(area.Width - 2, area.Height - 2))
             return false;
+        int seen = 0, looked = 0;
+        for (int x = 0; x < area.Width; x += 5) for (int y = 0; y < area.Height; y += 5) { looked++; if (!Backdrop(x, y)) seen++; }
+        if (seen < looked / 5) return false;
         picture.Save(Path.Combine(Directory.CreateDirectory(Path.Combine(Work, "screens")).FullName, name + ".png"));
         return true;
     }
@@ -476,6 +525,7 @@ static class Program
     }
 
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern void mouse_event(uint flags, int x, int y, uint data, IntPtr extra);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Win32.POINT at);
 
     static async Task ChangeShortcut()
     {
@@ -483,10 +533,15 @@ static class Program
         _app.Kill();
         await StartApp("--settings");
         IntPtr w = FindWindow(h => Win32.Title(h) == "Unclose settings");
-        Win32.GetWindowRect(w, out var r);
         async Task Type(params int[] keys)
         {
-            Cursor.Position = new Point(r.Left + (r.Right - r.Left) * 3 / 4, r.Top + 113);
+            ToFront(w);
+            await Task.Delay(200);
+            var box = AutomationElement.FromHandle(w).FindFirst(TreeScope.Descendants, new AndCondition(
+                new PropertyCondition(AutomationElement.NameProperty, "Shortcut"), new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Edit))).Current.BoundingRectangle;
+            Cursor.Position = new Point((int)(box.Left + box.Width / 2), (int)(box.Top + box.Height / 2));
+            // Never click into a window that isn't ours
+            if (Win32.GetAncestor(WindowFromPoint(new Win32.POINT { X = Cursor.Position.X, Y = Cursor.Position.Y }), 2) != w) { Check("nothing covers the settings", false, "not clicked"); return; }
             mouse_event(2, 0, 0, 0, 0); mouse_event(4, 0, 0, 0, 0);
             await Task.Delay(400);
             if (Win32.GetForegroundWindow() != w) { Check("the settings are in front", false, "instead: " + InFront()); return; }
@@ -637,10 +692,13 @@ static class Program
     }
 
     /// <summary>Chrome with an empty profile of its own. The person's Chrome has another data folder and is never touched.</summary>
-    static async Task Browser()
+    static string? InPrograms(string path) =>
+        new[] { Environment.SpecialFolder.ProgramFiles, Environment.SpecialFolder.ProgramFilesX86 }.Select(f => Path.Combine(Environment.GetFolderPath(f), path)).FirstOrDefault(File.Exists);
+
+    static async Task Browser(string name, string path)
     {
-        string chrome = @"C:\Program Files\Google\Chrome\Application\chrome.exe", profile = Path.Combine(Work, "chrome-profile");
-        if (!File.Exists(chrome)) { Console.WriteLine("   skipped: Chrome is not installed"); return; }
+        if (InPrograms(path) is not { } chrome) { Console.WriteLine($"   skipped: {name} is not installed"); return; }
+        string profile = Path.Combine(Work, name + "-profile");
         if (Directory.Exists(profile)) Directory.Delete(profile, true);
         Directory.CreateDirectory(profile);
         File.WriteAllText(Path.Combine(profile, "First Run"), ""); // a profile that has seen Chrome's welcome screen
@@ -686,6 +744,41 @@ static class Program
         { CloseWindow(w); await Task.Delay(800); }
     }
 
+    /// <summary>
+    /// Only on the computers that GitHub tests on: Firefox gets no profile of its own here, because Unclose opens it the usual way again.
+    /// </summary>
+    static async Task Firefox()
+    {
+        if (Environment.GetEnvironmentVariable("CI") == null || InPrograms(@"Mozilla Firefox\firefox.exe") is not { } firefox) { Console.WriteLine("   skipped: no Firefox to try things with"); return; }
+        string page1 = Path.Combine(Work, "one.html"), page2 = Path.Combine(Work, "two.html");
+        File.WriteAllText(page1, "<title>Unclose test one</title>one"); File.WriteAllText(page2, "<title>Unclose test two</title>two");
+        IntPtr Find(string title) => FindWindow(h => Win32.ClassName(h) == "MozillaWindowClass" && Win32.Title(h).StartsWith(title));
+        void Open(string page) => Process.Start(new ProcessStartInfo(firefox, ["-new-window", new Uri(page).AbsoluteUri]) { UseShellExecute = false });
+        Open(page1);
+        await Until(() => Find("Unclose test one") != 0, 40000);
+        await Task.Delay(4000); // the first start of a new profile
+        Open(page2);
+        Check("two windows of Firefox are open", await Until(() => Find("Unclose test two") != 0, 15000));
+        await Task.Delay(3000);
+        CloseWindow(Find("Unclose test two"));
+        Check("a closed window is on the list", await Until(() => Last() is { Kind: ClosedKind.Browser }), Last()?.Kind.ToString());
+        await Task.Delay(300);
+        Press();
+        Check("Firefox brings it back itself", await Until(() => Find("Unclose test two") != 0, 10000));
+        await Task.Delay(3000);
+
+        CloseWindow(Find("Unclose test two"));
+        await Until(() => Find("Unclose test two") == 0);
+        await Task.Delay(2500);
+        CloseWindow(Find("Unclose test one"));
+        await Until(() => Process.GetProcessesByName("firefox").Length == 0, 15000);
+        await Task.Delay(2000);
+        Press();
+        Check("after the last window, the session comes back", await Until(() => Find("Unclose test one") != 0, 30000));
+        await Task.Delay(1500);
+        for (int i = 0; i < 5 && FindWindow(h => Win32.ClassName(h) == "MozillaWindowClass") is var w && w != 0; i++) { CloseWindow(w); await Task.Delay(1000); }
+    }
+
     /// <summary>Pictures of the app's own windows, in front of a plain background so that nothing else gets into them.</summary>
     static async Task Screens()
     {
@@ -695,7 +788,7 @@ static class Program
         {
             IntPtr w = 0;
             if (!await Until(() => (w = Ours(title)) != 0)) { Check(file, false, "no such window"); return; }
-            Win32.SetWindowPos(w, 0, 0, 0, 0, 0, Win32.SWP_NOMOVE | Win32.SWP_NOSIZE);
+            ToFront(w);
             await Task.Delay(700);
             Win32.GetWindowRect(w, out var r);
             Check(file, SavePicture(Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom), file));
@@ -713,7 +806,7 @@ static class Program
         foreach (var name in new[] { "Alpha", "Beta" })
         {
             var w = await OpenFolder(name);
-            if (name == "Beta") await AddTab(w, "Gamma");
+            if (name == "Beta" && HasTabs) await AddTab(w, "Gamma");
             await Task.Delay(1700);
             int before = Count();
             CloseWindow(w);
@@ -730,11 +823,122 @@ static class Program
         Win32.PressKeys(0x28); // down, to the folder with two tabs
         await Task.Delay(200);
         Win32.PressKeys(0x0D);
-        await Until(() => FindWindow(h => Win32.ClassName(h) == ExplorerSource.WindowClass && FoldersIn(h) == "Beta,Gamma") != 0, 8000);
+        await Until(() => FindWindow(h => Win32.ClassName(h) == ExplorerSource.WindowClass && FoldersIn(h) == (HasTabs ? "Beta,Gamma" : "Beta")) != 0, 8000);
         await Until(() => Ours("Unclose") != 0);
         await Take("Unclose", "card");
-        Check("the arrow keys and Enter picked the folder", FoldersIn(Explorer.Tabs().Find(t => Is(t.Folder, "Beta"))?.Window ?? 0) == "Beta,Gamma");
+        Check("the arrow keys and Enter picked the folder", FoldersIn(Explorer.Tabs().Find(t => Is(t.Folder, "Beta"))?.Window ?? 0) == (HasTabs ? "Beta,Gamma" : "Beta"));
         if (Explorer.Tabs().Find(t => Is(t.Folder, "Beta")) is { } mine) CloseWindow(mine.Window);
+    }
+
+    /// <summary>Every theme: chosen in the settings, then the card of a folder that comes back, and the list. With pictures of all of it.</summary>
+    static async Task Looks()
+    {
+        _app.Kill();
+        await _app.WaitForExitAsync();
+        JsonFile.Write(Path.Combine(Data, "settings.json"), new Settings { Welcomed = true });
+        ClosedItem Folder(int secondsAgo, params string[] names) =>
+            new() { Kind = names.Length > 1 ? ClosedKind.FolderWindow : ClosedKind.FolderTab, Folders = [.. names.Select(n => Path.Combine(Work, n))], ClosedAt = DateTime.UtcNow.AddSeconds(-secondsAgo) };
+        JsonFile.Write(Path.Combine(Data, "closed.json"), new List<ClosedItem> { HasTabs ? Folder(5, "Alpha", "Beta") : Folder(5, "Alpha"), Folder(30, "Gamma"), Folder(400, "Beta"), Folder(9000, "Alpha", "Gamma") });
+        using var back = Backdrop();
+        await StartApp("--settings");
+        IntPtr Ours(string title) => FindWindow(h => Win32.Title(h) == title && Win32.ProcessOf(h) == _app.Id);
+        bool Picture(IntPtr w, string file) { Win32.GetWindowRect(w, out var r); return SavePicture(Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom), file); }
+
+        foreach (string theme in Themes.All.Select(t => t.Name).Reverse())
+        {
+            var settings = Ours("Unclose settings");
+            Part<SelectionItemPattern>(settings, "Theme: " + theme, SelectionItemPattern.Pattern).Select();
+            bool saved = await Until(() => Settings.Load(Path.Combine(Data, "settings.json")).Theme == theme, 2000);
+            ToFront(settings);
+            await Task.Delay(400);
+            Check($"{theme}: chosen", saved && Picture(settings, "settings-" + theme));
+            ToFront(settings, stay: false);
+
+            back.Activate();
+            ToFront(back.Handle);
+            Win32.KeysDown(Win32.VK_CONTROL, Win32.VK_SHIFT, 'T');
+            await Task.Delay(500);
+            Win32.KeysUp(Win32.VK_CONTROL, Win32.VK_SHIFT, 'T');
+            bool open = await Until(() => Ours("Recently closed") != 0, 3000);
+            await Task.Delay(700);
+            Win32.PressKeys(0x28);
+            await Task.Delay(700);
+            Check($"{theme}: the list", open && Picture(Ours("Recently closed"), "list-" + theme));
+            Win32.PressKeys(0x1B);
+            Check($"{theme}: Esc closes it", await Until(() => Ours("Recently closed") == 0, 2000));
+
+            // A tray menu in front would hold the shortcut back, a folder of its own does not
+            back.Activate();
+            await Task.Delay(200);
+            if (!Press()) return;
+            IntPtr card = 0;
+            await Until(() => (card = Ours("Unclose")) != 0, 8000);
+            await Until(() => FoldersIn(Explorer.Tabs().Find(t => Is(t.Folder, "Alpha"))?.Window ?? 0) == (HasTabs ? "Alpha,Beta" : "Alpha"), 8000);
+            await Task.Delay(900); // it has to come to rest
+            bool focus = Win32.ProcessOf(Win32.GetForegroundWindow()) != _app.Id;
+            ToFront(back.Handle);
+            ToFront(card);
+            await Task.Delay(100);
+            Check($"{theme}: the card, without taking the focus", focus && Picture(card, "card-" + theme));
+            Check($"{theme}: the card goes away", await Until(() => Ours("Unclose") == 0, 6000));
+
+            // Closed again, it is the last one on the list again
+            int before = Count();
+            await Task.Delay(300);
+            CloseWindow(Explorer.Tabs().Find(t => Is(t.Folder, "Alpha"))!.Window);
+            await Until(() => Count() == before + 1);
+        }
+        CloseWindow(Ours("Unclose settings"));
+    }
+
+    /// <summary>Three windows closed right after each other, and all back with Shift+Enter in the list.</summary>
+    static async Task Together()
+    {
+        await RestartApp(new Settings { Welcomed = true });
+        File.Delete(Path.Combine(Data, "closed.json"));
+        await RestartApp(new Settings { Welcomed = true });
+        var one = await OpenFolder("Alpha");
+        if (HasTabs) await AddTab(one, "Beta");
+        var map = await OpenProgram("charmap.exe", "charmap");
+        var two = await OpenFolder("Gamma");
+        if (two == one) throw new InvalidOperationException("File Explorer opened the second folder as a tab");
+        await Task.Delay(2000);
+        int before = Count();
+        foreach (var w in new[] { one, map, two }) { CloseWindow(w); await Task.Delay(400); }
+        await Until(() => Count() == before + 3);
+        Win32.KeysDown(Win32.VK_CONTROL, Win32.VK_SHIFT, 'T');
+        await Task.Delay(500);
+        Win32.KeysUp(Win32.VK_CONTROL, Win32.VK_SHIFT, 'T');
+        IntPtr list = 0;
+        await Until(() => (list = FindWindow(h => Win32.Title(h) == "Recently closed" && Win32.ProcessOf(h) == _app.Id)) != 0, 3000);
+        await Task.Delay(500);
+        Check("the list offers all three", Part<InvokePattern>(list, "Reopen all 3 that were closed within the same minute", InvokePattern.Pattern) != null);
+        Win32.PressKeys(Win32.VK_SHIFT, 0x0D);
+        Check("and Shift+Enter brings them back", await Until(() => FoldersIn(Explorer.Tabs().Find(t => Is(t.Folder, "Alpha"))?.Window ?? 0) == (HasTabs ? "Alpha,Beta" : "Alpha")
+            && Explorer.Tabs().Any(t => Is(t.Folder, "Gamma")) && WindowOf("charmap") != 0, 20000));
+        Check("the one closed first is in front again", await Until(() => Win32.GetForegroundWindow() is var f && Explorer.Tabs().Any(t => t.Window == f && Is(t.Folder, "Alpha")), 4000), InFront());
+        Check("none of them is on the list any more", await Until(() => List().Count == 0, 3000), $"{List().Count} are");
+        await Task.Delay(1000);
+        foreach (string name in new[] { "Alpha", "Gamma" }) if (Explorer.Tabs().Find(t => Is(t.Folder, name)) is { } mine) CloseWindow(mine.Window);
+        CloseWindow(WindowOf("charmap"));
+    }
+
+    /// <summary>Only on the computers that GitHub tests on: it is a setting of Windows and not of this copy of the app.</summary>
+    static async Task StartWithWindows()
+    {
+        if (Environment.GetEnvironmentVariable("CI") == null) { Console.WriteLine("   skipped: it would change what starts with this computer"); return; }
+        _app.Kill();
+        await _app.WaitForExitAsync();
+        await StartApp("--settings");
+        IntPtr w = FindWindow(h => Win32.Title(h) == "Unclose settings");
+        string? Run() => Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run", "Unclose", null) as string;
+        var turn = Part<TogglePattern>(w, "Start with Windows", TogglePattern.Pattern);
+        Check("off at first", turn.Current.ToggleState == ToggleState.Off && Run() == null);
+        turn.Toggle();
+        Check("on", await Until(() => Run()?.Trim('"').Equals(Exe, StringComparison.OrdinalIgnoreCase) == true), Run());
+        turn.Toggle();
+        Check("and off again", await Until(() => Run() == null));
+        CloseWindow(w);
     }
 
     static async Task Idle(Process app)
