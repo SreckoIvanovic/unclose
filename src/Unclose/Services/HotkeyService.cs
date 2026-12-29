@@ -25,6 +25,7 @@ public sealed class HotkeyService : IDisposable
     private DateTime _pressedAt, _keepUntil;
     private IntPtr _keepOver;
     private bool _held, _toldTaken, _suspended;
+    private int _nobody;
 
     public event Action? Pressed;
     public event Action? LongPressed;
@@ -42,8 +43,15 @@ public sealed class HotkeyService : IDisposable
         // The event comes a moment before GetForegroundWindow agrees with it, so the event's own window is used,
         // and shortly after that Windows is asked as well.
         _settled = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) };
-        _settled.Tick += (_, _) => { _settled.Stop(); Update(); };
-        _foregroundChanged = (_, _, window, _, _, _, _) => _dispatcher.BeginInvoke(() => { Update(window); _settled.Stop(); _settled.Start(); });
+        // While the front goes from one window to another, there may be nobody in it. That says nothing, so Windows is asked again.
+        _settled.Tick += (_, _) =>
+        {
+            var front = Win32.GetForegroundWindow();
+            if (front == IntPtr.Zero && ++_nobody < 20) return;
+            _settled.Stop();
+            Update(front);
+        };
+        _foregroundChanged = (_, _, window, _, _, _, _) => _dispatcher.BeginInvoke(() => { if (window != IntPtr.Zero) Update(window); _nobody = 0; _settled.Stop(); _settled.Start(); });
         _hook = Win32.SetWinEventHook(Win32.EVENT_SYSTEM_FOREGROUND, Win32.EVENT_SYSTEM_FOREGROUND, IntPtr.Zero, _foregroundChanged, 0, 0, Win32.WINEVENT_OUTOFCONTEXT);
     }
 

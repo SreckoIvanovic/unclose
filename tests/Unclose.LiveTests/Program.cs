@@ -646,6 +646,19 @@ static class Program
         await Task.Delay(1000);
         bool front = Win32.GetForegroundWindow() == map;
         Check("the shortcut is left to a program with its own", front && !IsHeld(), front ? null : "the window did not come to the front");
+        // Back and forth, as fast as somebody with Alt+Tab
+        var other = await OpenSample("normal", "Unclose sample");
+        int right = 0, wrong = 0;
+        for (int i = 0; i < 20; i++)
+        {
+            var next = i % 2 == 0 ? other : map;
+            AutomationElement.FromHandle(next).SetFocus();
+            await Task.Delay(400);
+            if (Win32.GetForegroundWindow() != next) continue; // not brought to the front, so it says nothing
+            if (IsHeld() == (next == other)) right++; else wrong++;
+        }
+        Check("each time when the window in front changes", wrong == 0 && right > 10, $"{right} right, {wrong} wrong");
+        CloseWindow(other);
         CloseWindow(map);
         await Task.Delay(1000);
         Check("and taken back afterwards", IsHeld());

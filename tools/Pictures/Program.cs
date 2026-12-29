@@ -134,6 +134,7 @@ internal static class Program
 
         // The themes
         foreach (var w in new[] { folder, report, player }) s.Close(t - 0.1, w);
+        s.At(t + 0.05, () => s.WordsAt = 400);
         s.Say(t + 0.1, "Eight themes to choose from");
         foreach (var (theme, message, icon) in new[] { ("Paper", DoneReport, Props.Document), ("Reel", Done, Props.Folder), ("Neon", Done, Props.Folder), ("Cassette", DoneReport, Props.Document), ("Steel", Done, Props.Folder), ("Snow", DoneReport, Props.Document) })
         {

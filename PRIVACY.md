@@ -6,6 +6,6 @@ Unclose has no network code. It sends nothing, to anyone.
 
 **What it never keeps.** Window titles, the pages open in a browser, the contents of documents, or anything you type. About a browser it only knows that a window was open and which profile it belonged to.
 
-**Where.** In `%APPDATA%\Unclose\closed.json` on your computer. Turn off "Remember after a restart" and the list is kept in memory only. "Forget everything" empties it at once.
+**Where.** In `%APPDATA%\Unclose\closed.json` on your computer. The version from the Microsoft Store keeps it in its own folder, which Windows removes together with the app. Turn off "Remember after a restart" and the list is kept in memory only. "Forget everything" empties it at once.
 
-**The log.** `%APPDATA%\Unclose\log.txt` helps to find faults. It names programs, but never documents or folders, and it is deleted when it grows over 200 KB.
+**The log.** `log.txt` in the same folder helps to find faults. It names programs, but never documents or folders, and it is deleted when it grows over 200 KB.
