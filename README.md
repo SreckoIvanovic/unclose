@@ -86,7 +86,8 @@ programs are never remembered.
 
 - Unsaved text can't be brought back, only what was on disk.
 - A private browser window looks like any other from outside, so after closing one the browser reopens its last normal window.
-- Programs that run as administrator can't be read completely. They come back without their file, and Windows asks for permission again.
+- Programs that ran as administrator come back as administrator, so Windows asks for permission again. It doesn't let other programs move
+  their windows, so they open wherever they like.
 - File Explorer has tabs since Windows 11 22H2. Before that, every folder has a window of its own, and that comes back.
 
 ## How it works
@@ -101,7 +102,8 @@ programs are never remembered.
 - **Documents:** [`OfficeSource`](src/Unclose/Services/OfficeSource.cs) asks Office through its accessibility interface. For other programs, the file on
   the command line counts only when its name is also in the title of the window.
 - **Reopening:** [`Restorer`](src/Unclose/Services/Restorer.cs) has File Explorer start the program, like a double click does. That way it finds its
-  own settings, also when Unclose comes from the Microsoft Store.
+  own settings, also when Unclose comes from the Microsoft Store. Browsers keep a list of closed windows themselves, so they are sent their
+  own `Ctrl+Shift+T`. One that has no window left gets a small one for a moment, just to press it in.
 - **The shortcut:** [`HotkeyService`](src/Unclose/Services/HotkeyService.cs) lets go of it as soon as a program that needs it is in front.
 - **The themes:** each is a set of [colors](src/Unclose/Core/Themes.cs) and one of four [looks](src/Unclose/UI/CardFace.cs).
   [Tests](tests/Unclose.Tests/ThemeTests.cs) measure whether everything can be read, and draw every theme with the largest text there is.

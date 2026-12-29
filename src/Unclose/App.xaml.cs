@@ -81,7 +81,7 @@ public partial class App : Application
         TellWatcher();
         _watcher.Start();
 
-        _restorer = new Restorer(beforeKeys: () => Dispatcher.Invoke(() => _hotkey?.LeaveToFront()));
+        _restorer = new Restorer(beforeKeys: () => Dispatcher.Invoke(() => _hotkey?.LeaveToFront()), ignore: _watcher.Ignore);
         _tray = new TrayIcon(_messages, () => new TrayState(_settings.Shortcut, _paused, _list.Items.Count > 0, LastTogether.Count),
             new TrayActions(ReopenLast, () => _ = ReopenTogether(LastTogether), ShowList, TogglePause, ShowSettings, ShowWatchWindow, Forget, Shutdown));
 

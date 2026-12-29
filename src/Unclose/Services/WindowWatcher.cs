@@ -35,7 +35,7 @@ public sealed class WindowWatcher : IDisposable
         public int ActiveTab;
         public WindowPlace? Place;
         public DateTime LastUsed;
-        public bool Leaving;
+        public bool Leaving, Ignored;
         public int OfficeTries;
         public bool IsExplorer => Class == ExplorerSource.WindowClass;
         public bool IsOffice => OfficeSource.IsOffice(Class);
@@ -107,6 +107,12 @@ public sealed class WindowWatcher : IDisposable
     public void Remember(IntPtr window, string document) => _thread.Post(() => Guarded(() =>
     {
         if (_windows.TryGetValue(window, out var w) && !w.IsOffice) w.Document = document;
+    }));
+
+    /// <summary>A window that Unclose opened for its own use. Nobody wants that one back.</summary>
+    public void Ignore(IntPtr window) => _thread.Post(() => Guarded(() =>
+    {
+        if ((_windows.TryGetValue(window, out var known) ? known : Follow(window, DateTime.UtcNow, "opened")) is { } w) w.Ignored = true;
     }));
 
     public void Dispose()
@@ -412,8 +418,9 @@ public sealed class WindowWatcher : IDisposable
     {
         problem = null;
         var p = w.Program;
-        var item = new ClosedItem { AppName = p.Name, ExePath = p.ExePath, AppId = p.AppId, Place = w.Place, OpenedAt = w.Since, ClosedAt = now };
+        var item = new ClosedItem { AppName = p.Name, ExePath = p.ExePath, AppId = p.AppId, Place = w.Place, OpenedAt = w.Since, ClosedAt = now, AsAdministrator = p.AsAdministrator };
 
+        if (w.Ignored) { problem = "opened by Unclose for a moment"; return null; }
         if (w.IsExplorer)
         {
             var folders = w.Tabs.Where(t => CanReopen(t.Folder)).ToList();

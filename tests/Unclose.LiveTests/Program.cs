@@ -87,6 +87,7 @@ static class Program
                     "handover" => Handover(),
                     "desktops" => Desktops(),
                     "store-back" => StoreBack(),
+                    "administrator" => Administrator(),
                     "browser" => Browser("chrome", @"Google\Chrome\Application\chrome.exe"),
                     "edge" => Browser("msedge", @"Microsoft\Edge\Application\msedge.exe"),
                     "firefox" => Firefox(),
@@ -798,9 +799,54 @@ static class Program
         Press();
         Check("after the last window, the session comes back", await Until(() => Mine().Contains("Unclose test one"), 15000), string.Join(", ", Mine()));
         Look(name + "-session");
+        await Task.Delay(2500);
+
+        // Both closed, one after the other, so the browser has ended. Each press brings back one, and none comes twice.
+        int before = Count();
+        if (Mine().Count == 1) { Open("--new-window", page2); await Until(() => Mine().Count == 2, 10000); await Task.Delay(2500); }
+        CloseWindow(Find("Unclose test one"));
+        await Until(() => !Mine().Contains("Unclose test one"));
+        await Task.Delay(1000);
+        CloseWindow(Find("Unclose test two"));
+        await Until(() => Mine().Count == 0);
+        Check("both are on the list", await Until(() => Count() >= before + 2), $"{Count() - before}");
+        await Task.Delay(3000);
+        Press();
+        Check("the first press brings back the one closed last", await Until(() => Mine() is ["Unclose test two"], 15000), string.Join(", ", Mine()));
         await Task.Delay(1500);
+        Look(name + "-both");
+        Press();
+        Check("the second press the other one", await Until(() => Mine().Order().SequenceEqual(["Unclose test one", "Unclose test two"]), 8000), string.Join(", ", Mine()));
+        await Task.Delay(1500);
+        Check("and what Unclose used for that is on no list", Mine().Count == 2 && LogHas("opened by Unclose for a moment"), $"{Mine().Count} windows");
         for (int i = 0; i < 5 && FindWindow(h => ProgramRules.DataFolder(WindowReader.CommandLineOf(Win32.ProcessOf(h))) == profile && Win32.ClassName(h) == "Chrome_WidgetWin_1") is var w && w != 0; i++)
         { CloseWindow(w); await Task.Delay(800); }
+    }
+
+    /// <summary>
+    /// A program that runs as administrator. This one is part of Windows, which gives it those rights without asking when the settings
+    /// are the usual ones, so nobody has to answer a question here.
+    /// </summary>
+    static async Task Administrator()
+    {
+        const string path = @"C:\Windows\System32\msconfig.exe";
+        if (Process.GetProcessesByName("msconfig").Length > 0) { Console.WriteLine("   skipped: it is already open"); return; }
+        Explorer.Launch(path, "", "");
+        IntPtr w = 0;
+        await Until(() => (w = WindowOf("msconfig")) != 0, 10000);
+        if (w == 0 || !WindowReader.Program(w, "").AsAdministrator) { if (w != 0) CloseWindow(w); Console.WriteLine("   skipped: everything runs with the same rights here"); return; }
+        await Task.Delay(1800);
+        CloseWindow(w);
+        Check("it is remembered with its rights", await Until(() => Last() is { AsAdministrator: true }));
+        await Task.Delay(500);
+        Press();
+        IntPtr back = 0;
+        Check("it comes back", await Until(() => (back = WindowOf("msconfig")) != 0 && back != w, 15000));
+        Check("as administrator", back != 0 && WindowReader.Program(back, "").AsAdministrator);
+        await Task.Delay(2000);
+        Look("administrator");
+        CloseWindow(back);
+        await Task.Delay(700);
     }
 
     /// <summary>

@@ -19,8 +19,9 @@ public static class ItemText
         { Kind: ClosedKind.FolderTab } => "Tab in File Explorer",
         { Folders.Count: > 1 } => $"File Explorer, {i.Folders.Count} tabs",
         { Folders.Count: 1 } => "File Explorer",
-        { Document: not null } => i.AppName,
         { Kind: ClosedKind.Browser } => "Browser window",
+        { AsAdministrator: true } => (i.Document == null ? "Program" : i.AppName) + ", as administrator",
+        { Document: not null } => i.AppName,
         _ => "Program",
     };
 
@@ -31,6 +32,7 @@ public static class ItemText
     {
         { Folders.Count: > 1 } => $"{i.Folders.Count} tabs",
         { DocumentUnknown: true } => "I couldn't tell which file was open",
+        { AsAdministrator: true } => "As administrator",
         { Document: not null } => i.AppName,
         _ => null,
     };

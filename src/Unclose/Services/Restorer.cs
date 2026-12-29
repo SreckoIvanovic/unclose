@@ -14,7 +14,8 @@ public sealed record RestoreResult(RestoreOutcome Outcome, IntPtr Window = defau
 
 /// <summary>Opens closed things again and puts them where they were. Works on its own thread.</summary>
 /// <param name="beforeKeys">Called before Ctrl+Shift+T is sent to a browser, so that our own shortcut does not catch it.</param>
-public sealed class Restorer(Action beforeKeys) : IDisposable
+/// <param name="ignore">Called with a window that is only opened for a moment and should not be remembered.</param>
+public sealed class Restorer(Action beforeKeys, Action<IntPtr> ignore) : IDisposable
 {
     private readonly StaThread _thread = new("Restorer");
     // Things of the same program come back one after another, so that each finds its own window
@@ -122,16 +123,23 @@ public sealed class Restorer(Action beforeKeys) : IDisposable
 
         var before = Windows(item).ToHashSet();
         string arguments = item.Document != null ? CommandLine.Quote(item.Document) : item.Arguments ?? "";
-        if (item.AppId != null) Activate(item.AppId, arguments);
+        if (item.AsAdministrator)
+        {
+            Win32.AllowSetForegroundWindow(Win32.ASFW_ANY); // or the question from Windows stays behind the other windows
+            Explorer.Launch(item.AppId != null ? @"shell:AppsFolder\" + item.AppId : item.ExePath!, arguments, Path.GetDirectoryName(item.ExePath) ?? "", asAdministrator: true);
+            await Wait(() => Process.GetProcessesByName("consent").Length == 0 ? "" : null, 120000); // people may take their time to answer
+        }
+        else if (item.AppId != null) Activate(item.AppId, arguments);
         else Explorer.Launch(item.ExePath!, arguments, Path.GetDirectoryName(item.ExePath) ?? "");
 
         // Either a new window, or one that was hidden and is shown again. Some programs open a file in a window that is already there.
         IntPtr window = await Wait(() => Windows(item).Cast<IntPtr?>().FirstOrDefault(h => !before.Contains(h!.Value) || ShowsDocument(h.Value, item)),
             before.Count > 0 ? 8000 : 20000) ?? IntPtr.Zero;
-        if (window == IntPtr.Zero && before.Count > 0) window = before.First();
+        if (window == IntPtr.Zero && before.Count > 0 && !item.AsAdministrator) window = before.First();
         if (window == IntPtr.Zero) return new RestoreResult(RestoreOutcome.Failed);
         if (before.Contains(window)) { BringForward(window); return new RestoreResult(RestoreOutcome.Done, window); }
-        if (item.Place != null) await PutBack(window, item.Place, () => NewWindow(item, before));
+        // Windows doesn't let a normal program move the windows of one that runs as administrator
+        if (item.Place != null && (!item.AsAdministrator || Environment.IsPrivilegedProcess)) await PutBack(window, item.Place, () => NewWindow(item, before));
         return new RestoreResult(RestoreOutcome.Done, window);
     }
 
@@ -192,9 +200,21 @@ public sealed class Restorer(Action beforeKeys) : IDisposable
     // ---- Browsers ----
 
     /// <summary>
-    /// A browser knows best what was in its window, so it is asked to bring it back itself: with its own Ctrl+Shift+T
-    /// when it still has a window, or with its "restore the last session" switch when it is not running.
+    /// The page of the stand-in, see below. It leaves as soon as another window comes to the front. A page that closes itself
+    /// is not put on the browser's own list of closed windows, while a window that is closed from outside is.
     /// </summary>
+    private const string StandInTitle = "Unclose", StandIn = "data:text/html,<title>" + StandInTitle + "</title><meta name=color-scheme content='light dark'>"
+        + "<body style='font:16px Segoe UI,sans-serif;display:grid;place-items:center;height:90vh'>One moment..."
+        + "<script>resizeTo(420,220);onblur=close;setTimeout(close,15000)</script>";
+
+    /// <summary>
+    /// A browser knows best what was in its window, so it is asked to bring it back itself, with its own Ctrl+Shift+T.
+    /// When it has no window left to press that in, it gets a small one for a moment, the stand-in.
+    /// </summary>
+    /// <remarks>
+    /// The switch "--restore-last-session" looks simpler, but it brings back only the window that was closed last, and leaves it on
+    /// the browser's list of closed windows. The next Ctrl+Shift+T then opens the same window again instead of the one before it.
+    /// </remarks>
     private async Task<RestoreResult> RestoreBrowser(ClosedItem item)
     {
         if (!File.Exists(item.ExePath)) return new RestoreResult(RestoreOutcome.ProgramGone, Missing: item.AppName);
@@ -203,6 +223,26 @@ public sealed class Restorer(Action beforeKeys) : IDisposable
         List<IntPtr> Mine() => Windows(item).Where(h => ProgramRules.DataFolder(WindowReader.Program(h, "", withName: false).CommandLine) is var d
             && string.Equals(d, data, StringComparison.OrdinalIgnoreCase)).ToList();
         var before = Mine(); // topmost first
+
+        if (before.Count == 0 && ProgramRules.IsChromium(item.ExePath))
+        {
+            Explorer.Launch(item.ExePath!, $"{arguments} {CommandLine.Quote("--app=" + StandIn)}".Trim(), "");
+            var standIn = await Wait(() => Mine().Cast<IntPtr?>().FirstOrDefault(h => Win32.Title(h!.Value) == StandInTitle), 15000) ?? IntPtr.Zero;
+            if (standIn != IntPtr.Zero)
+            {
+                ignore(standIn);
+                // A browser that has only just started doesn't know its own list yet, and then the keys do nothing
+                for (int i = 0; i < 3 && Win32.IsWindow(standIn); i++)
+                {
+                    await Task.Delay(500);
+                    await AskBrowser(standIn);
+                    if (await Wait(() => Mine().Cast<IntPtr?>().FirstOrDefault(h => h != standIn), 2500) is not { } asked) continue;
+                    if (i > 0) Log.Write($"The browser had to be asked {i + 1} times");
+                    return new RestoreResult(RestoreOutcome.Done, asked);
+                }
+            }
+            // It has nothing on its list, for example because it forgets everything when it closes. So at least the browser comes back.
+        }
 
         if (before.Count == 0)
         {
@@ -236,7 +276,11 @@ public sealed class Restorer(Action beforeKeys) : IDisposable
         await Wait(() => Win32.GetForegroundWindow() == window ? "" : null, 1500);
         // The keys of our own shortcut may still be down, and Ctrl+Alt+Shift+T means nothing
         await Wait(() => new[] { Win32.VK_CONTROL, Win32.VK_SHIFT, Win32.VK_MENU, Win32.VK_LWIN, Win32.VK_RWIN, 'T' }.Any(Win32.IsKeyDown) ? null : "", 3000);
-        if (Win32.GetForegroundWindow() != window) return; // never type into something else
+        if (Win32.GetForegroundWindow() != window) // never type into something else
+        {
+            Log.Write("The browser did not come to the front, so it was not asked");
+            return;
+        }
         beforeKeys();
         Win32.PressKeys(Win32.VK_CONTROL, Win32.VK_SHIFT, 'T');
     }

@@ -26,11 +26,11 @@ public sealed class ExplorerSource
 
     /// <summary>Starts a program the way a double click in Explorer does, as Explorer's child and not ours.</summary>
     /// <remarks>A program started directly by a Store app would share that app's private copy of AppData.</remarks>
-    public void Launch(string file, string arguments, string folder)
+    public void Launch(string file, string arguments, string folder, bool asAdministrator = false)
     {
         object empty = 0, empty2 = 0;
         dynamic desktop = _shell.Windows().FindWindowSW(ref empty, ref empty2, 8, out int _, 1); // SWC_DESKTOP, SWFO_NEEDDISPATCH
-        desktop.Document.Application.ShellExecute(file, arguments, folder, "open", Win32.SW_SHOWNORMAL);
+        desktop.Document.Application.ShellExecute(file, arguments, folder, asAdministrator ? "runas" : "open", Win32.SW_SHOWNORMAL);
     }
 
     /// <summary>"::{...}" is how the shell names This PC, Home and the like; opening one needs the "shell:" prefix.</summary>

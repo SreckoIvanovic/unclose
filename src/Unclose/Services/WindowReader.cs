@@ -11,7 +11,8 @@ namespace Unclose.Services;
 /// <param name="AppId">Identity in the Start menu, for packaged (Store) apps only.</param>
 /// <param name="Relaunch">The command a window gives Windows for starting it again, e.g. a web app installed from a browser.</param>
 /// <param name="RelaunchName">The name that goes with that command.</param>
-public sealed record ProgramInfo(string Name, string? ExePath, string? CommandLine, string? AppId, string? Relaunch, string? RelaunchName);
+/// <param name="AsAdministrator">Somebody allowed it more rights than programs usually get.</param>
+public sealed record ProgramInfo(string Name, string? ExePath, string? CommandLine, string? AppId, string? Relaunch, string? RelaunchName, bool AsAdministrator);
 
 /// <summary>Reads windows of other programs, from the outside and without special rights.</summary>
 public static class WindowReader
@@ -34,6 +35,7 @@ public static class WindowReader
     {
         uint pid = Win32.ProcessOf(hwnd);
         string? exe = null, line = null, appId = null;
+        bool admin = false;
         var process = Win32.OpenProcess(Win32.PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
         if (process != IntPtr.Zero)
         {
@@ -44,6 +46,7 @@ public static class WindowReader
                 if (Win32.QueryFullProcessImageName(process, 0, sb, ref n)) exe = sb.ToString();
                 line = CommandLineOf(process);
                 appId = AppIdOf(process);
+                admin = IsAsAdministrator(process);
             }
             finally { Win32.CloseHandle(process); }
         }
@@ -56,7 +59,15 @@ public static class WindowReader
             appId = windowId;
         }
         string name = !withName ? "" : className == ExplorerSource.WindowClass ? "File Explorer" : (appId != null ? AppName(appId) : null) ?? FileName(exe);
-        return new ProgramInfo(name, exe, line, appId, relaunch, relaunchName);
+        return new ProgramInfo(name, exe, line, appId, relaunch, relaunchName, admin);
+    }
+
+    /// <summary>False as well where everything runs with the same rights, because then there is nothing to ask for.</summary>
+    private static bool IsAsAdministrator(IntPtr process)
+    {
+        if (!Win32.OpenProcessToken(process, Win32.TOKEN_QUERY, out var token)) return false;
+        try { return Win32.GetTokenInformation(token, Win32.TokenElevationType, out int type, sizeof(int), out _) && type == Win32.TokenElevationTypeFull; }
+        finally { Win32.CloseHandle(token); }
     }
 
     public static string? CommandLineOf(uint pid)

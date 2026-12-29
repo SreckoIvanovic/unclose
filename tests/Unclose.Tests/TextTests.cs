@@ -92,4 +92,15 @@ public sealed class ItemTextTests
     [InlineData(3 * 3600 + 60, "-3:01")]
     [InlineData(50 * 3600, "-2 d")]
     public void How_far_back_on_the_tape(int seconds, string counter) => Assert.Equal(counter, ItemText.Counter(TimeSpan.FromSeconds(seconds)));
+
+    [Fact]
+    public void Administrator_rights_are_mentioned()
+    {
+        var program = new ClosedItem { Kind = ClosedKind.Program, AppName = "Notepad++", AsAdministrator = true };
+        Assert.Equal("Program, as administrator", ItemText.Detail(program));
+        Assert.Equal("As administrator", ItemText.ReopenedDetail(program));
+        var file = program with { Kind = ClosedKind.Document, Document = @"C:\Users\me\hosts.txt" };
+        Assert.Equal("Notepad++, as administrator", ItemText.Detail(file));
+        Assert.False(program.SameThingAs(program with { AsAdministrator = false }));
+    }
 }

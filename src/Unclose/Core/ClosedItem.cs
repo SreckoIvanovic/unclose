@@ -47,6 +47,9 @@ public sealed record ClosedItem
     /// <summary>True when the program had been started with a file, but it is not certain which one was open at the end.</summary>
     public bool DocumentUnknown { get; init; }
 
+    /// <summary>It ran with administrator rights. It gets them again, but only after Windows has asked the person.</summary>
+    public bool AsAdministrator { get; init; }
+
     /// <summary>Folders open in the File Explorer window; one for a single tab.</summary>
     public IReadOnlyList<string> Folders { get; init; } = [];
     public int ActiveFolder { get; init; }
@@ -60,7 +63,7 @@ public sealed record ClosedItem
 
     /// <summary>True when both would bring back the same thing.</summary>
     public bool SameThingAs(ClosedItem o) =>
-        Kind == o.Kind && Same(ExePath, o.ExePath) && Same(AppId, o.AppId) && Same(Arguments, o.Arguments) && Same(Document, o.Document) &&
+        Kind == o.Kind && AsAdministrator == o.AsAdministrator && Same(ExePath, o.ExePath) && Same(AppId, o.AppId) && Same(Arguments, o.Arguments) && Same(Document, o.Document) &&
         Folders.Count == o.Folders.Count && Folders.Zip(o.Folders).All(p => Same(p.First, p.Second));
 
     private static bool Same(string? a, string? b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
