@@ -90,7 +90,9 @@ public sealed class Restorer(Action beforeKeys) : IDisposable
 
         if (own && folders.Count == item.Folders.Count && item.ActiveFolder < folders.Count - 1) SelectTab(first.Window, item.ActiveFolder);
         BringForward(first.Window);
-        if (own && item.Place != null && !Placement.IsAt(first.Window, item.Place)) Placement.Apply(first.Window, item.Place);
+        // While Explorer opens a maximized window, it forgets for a moment how large the window is when restored, on a busy computer
+        // even after the line above. The window is there, so nobody has to wait until that is over.
+        if (own && item.Place != null) _ = PutBack(first.Window, item.Place);
         return new RestoreResult(RestoreOutcome.Done, first.Window);
     }
 
@@ -129,28 +131,38 @@ public sealed class Restorer(Action beforeKeys) : IDisposable
         if (window == IntPtr.Zero && before.Count > 0) window = before.First();
         if (window == IntPtr.Zero) return new RestoreResult(RestoreOutcome.Failed);
         if (before.Contains(window)) { BringForward(window); return new RestoreResult(RestoreOutcome.Done, window); }
-        if (item.Place != null) await PutBack(window, item, before);
+        if (item.Place != null) await PutBack(window, item.Place, () => NewWindow(item, before));
         return new RestoreResult(RestoreOutcome.Done, window);
     }
 
     private static bool ShowsDocument(IntPtr window, ClosedItem item) => item.Document != null && CommandLine.TitleNames(Win32.Title(window), item.Document);
 
+    private static async Task<IntPtr> NewWindow(ClosedItem item, HashSet<IntPtr> before) =>
+        await Wait(() => Windows(item).Cast<IntPtr?>().FirstOrDefault(h => !before.Contains(h!.Value)), 10000) ?? IntPtr.Zero;
+
     /// <summary>Programs often place their window themselves shortly after showing it, so ours is applied until it holds.</summary>
-    private static async Task PutBack(IntPtr window, ClosedItem item, HashSet<IntPtr> before)
+    /// <param name="next">Finds the window that follows a splash screen. Without it, only this window counts, and only while it is in front.</param>
+    private static async Task PutBack(IntPtr window, WindowPlace place, Func<Task<IntPtr>>? next = null)
     {
-        int held = 0;
-        for (int i = 0; i < 12 && held < 4; i++)
+        var (tries, enough) = next == null ? (24, 12) : (12, 4); // when nobody waits, it can take longer
+        int held = 0, applied = 0;
+        for (int i = 0; i < tries && held < enough; i++)
         {
             if (!Win32.IsWindow(window) || !Win32.IsWindowVisible(window))
             {
                 // That was a splash screen; the real window follows
-                window = await Wait(() => Windows(item).Cast<IntPtr?>().FirstOrDefault(h => !before.Contains(h!.Value)), 10000) ?? IntPtr.Zero;
+                window = next == null ? IntPtr.Zero : await next();
                 if (window == IntPtr.Zero) return;
             }
             // Someone who is already dragging the window knows better where it belongs
             if (Win32.IsKeyDown(1)) return;
-            if (Placement.IsAt(window, item.Place!)) held++;
-            else { held = 0; Placement.Apply(window, item.Place!); }
+            if (next == null && Win32.GetForegroundWindow() is var front && front != IntPtr.Zero && front != window) return;
+            // Half a second later only that smaller size can still be wrong. Any other change is somebody at work.
+            if (next == null && i >= 4 && !(place.Maximized && Placement.Read(window) is { Maximized: true })) return;
+            if (Placement.IsAt(window, place)) held++;
+            // Some programs insist on a size of their own. While the window is maximized nobody sees that, so it isn't worth a fight.
+            else if (++applied > 3 && place.Maximized && Placement.Read(window) is { Maximized: true }) return;
+            else { held = 0; Placement.Apply(window, place); }
             await Task.Delay(120);
         }
     }
@@ -199,7 +211,7 @@ public sealed class Restorer(Action beforeKeys) : IDisposable
             var opened = await Wait(() => Mine().Cast<IntPtr?>().FirstOrDefault(), 20000) ?? IntPtr.Zero;
             if (opened == IntPtr.Zero) return new RestoreResult(RestoreOutcome.Failed);
             if (!restores) { await Task.Delay(700); await AskBrowser(opened); }
-            else if (item.Place != null) await PutBack(opened, item, []);
+            else if (item.Place != null) await PutBack(opened, item.Place, () => NewWindow(item, []));
             return new RestoreResult(RestoreOutcome.Done, opened);
         }
 

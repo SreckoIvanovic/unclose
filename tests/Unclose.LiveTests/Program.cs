@@ -358,18 +358,26 @@ static class Program
         await Task.Delay(1500);
         var place = Placement.Read(w);
         Check("the size before it was maximized is known", place is { Maximized: true, Bounds: { Width: 800, Height: 500 } }, $"{place?.Bounds.Width}x{place?.Bounds.Height}");
-        int before = Count();
-        CloseWindow(w);
-        await Until(() => Count() == before + 1);
-        await Task.Delay(200);
-        Press();
         IntPtr back = 0;
-        await Until(() => (back = Explorer.Tabs().Find(t => Is(t.Folder, "Alpha"))?.Window ?? 0) != 0, 8000);
-        Check("a maximized window comes back maximized", await Until(() => Placement.Read(back) is { Maximized: true }, 3000));
-        await Task.Delay(1000); // until Unclose is done with it
-        Win32.ShowWindow(back, Win32.SW_RESTORE);
-        Check("and is as big as before when restored", await Until(() => Placement.Read(back) is { Maximized: false } p && p.Bounds == place!.Bounds, 3000), Placement.Read(back) is { } now && place is { } then ? $"off by {now.Bounds.Left - then.Bounds.Left}, {now.Bounds.Top - then.Bounds.Top}, {now.Bounds.Right - then.Bounds.Right}, {now.Bounds.Bottom - then.Bounds.Bottom}, maximized {now.Maximized}" : "");
-        await Task.Delay(1200);
+        int before;
+        for (int time = 1; time <= 3; time++) // Explorer places its window itself as well, sometimes a little later
+        {
+            before = Count();
+            CloseWindow(w);
+            await Until(() => Count() == before + 1);
+            await Task.Delay(200);
+            Press();
+            await Until(() => (back = Explorer.Tabs().Find(t => Is(t.Folder, "Alpha"))?.Window ?? 0) != 0 && back != w, 8000);
+            Check($"a maximized window comes back maximized, time {time}", await Until(() => Placement.Read(back) is { Maximized: true }, 3000));
+            await Task.Delay(1500); // until Unclose is done with it
+            Win32.ShowWindow(back, Win32.SW_RESTORE);
+            Check("and is as big as before when restored", await Until(() => Placement.Read(back) is { Maximized: false } p && p.Bounds == place!.Bounds, 3000), Placement.Read(back) is { } now && place is { } then ? $"off by {now.Bounds.Left - then.Bounds.Left}, {now.Bounds.Top - then.Bounds.Top}, {now.Bounds.Right - then.Bounds.Right}, {now.Bounds.Bottom - then.Bounds.Bottom}, maximized {now.Maximized}" : "");
+            await Task.Delay(1200);
+            if (time == 3) break;
+            Win32.ShowWindow(back, Win32.SW_SHOWMAXIMIZED);
+            await Task.Delay(1500);
+            w = back;
+        }
 
         // Closed while minimized: comes back open, not as a button on the taskbar
         Win32.ShowWindow(back, 6);
@@ -381,7 +389,11 @@ static class Program
         Press();
         await Until(() => (w = Explorer.Tabs().Find(t => Is(t.Folder, "Alpha"))?.Window ?? 0) != 0 && w != back, 8000);
         Check("a minimized window comes back open", await Until(() => !Win32.IsIconic(w) && Placement.Read(w)?.Bounds == place!.Bounds, 3000));
-        await Task.Delay(1600);
+        // Whoever moves it now has the last word
+        await Task.Delay(700);
+        Win32.SetWindowPos(w, 0, 260, 140, 700, 450, Win32.SWP_NOZORDER);
+        await Task.Delay(1500);
+        Check("and stays where somebody puts it a moment later", Placement.Read(w)?.Bounds is { Left: 260, Top: 140, Width: 700, Height: 450 }, $"{Placement.Read(w)?.Bounds}");
         CloseWindow(w);
         await Task.Delay(700);
     }

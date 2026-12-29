@@ -42,8 +42,9 @@ public static class Placement
             Win32.SetWindowPos(h, IntPtr.Zero, b.Left, b.Top, b.Width, b.Height, Win32.SWP_NOZORDER | Win32.SWP_NOACTIVATE);
     }
 
+    /// <summary>For a maximized window this includes the size it has when it is restored.</summary>
     public static bool IsAt(IntPtr h, WindowPlace place) =>
-        Read(h) is { } now && now.Maximized == place.Maximized && (place.Maximized || now.Bounds == ScreenFit.Fit(place.Bounds, WorkAreas()));
+        Read(h) is { } now && now.Maximized == place.Maximized && now.Bounds == ScreenFit.Fit(place.Bounds, WorkAreas());
 
     public static List<PixelRect> WorkAreas()
     {
