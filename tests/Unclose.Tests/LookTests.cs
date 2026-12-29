@@ -35,6 +35,17 @@ public class LookTests
         ("taken", new(CardKind.Note, "Another app is using Ctrl+Shift+T", "Pick a different shortcut", Link: "Open settings", OnLink: () => { })),
     ];
 
+    [Fact]
+    public void A_mouse_that_rests_below_the_list_selects_nothing()
+    {
+        var mouse = new ListWindow.RestingMouse();
+        Native.Win32.GetCursorPos(out var here);
+        Assert.False(mouse.Moved(here));
+        Assert.True(mouse.Moved(new() { X = here.X + 1, Y = here.Y }));
+        Assert.False(mouse.Moved(new() { X = here.X + 1, Y = here.Y }));
+        Assert.True(mouse.Moved(here));
+    }
+
     private static readonly Brush Desk = new SolidColorBrush(Color.FromRgb(0x8F, 0xA3, 0xAD));
 
     internal static CardFace Face(string theme, CardMessage message, params double[] steps)

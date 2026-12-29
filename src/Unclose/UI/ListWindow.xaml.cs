@@ -70,7 +70,7 @@ public partial class ListWindow : Window
         PreviewKeyDown += OnKey;
         Rows.SelectionChanged += (_, _) => ShowSelected();
         // On the tape the pieces move below the mouse, so there only a click counts
-        if (_theme.Look != Look.Tape) Rows.PreviewMouseMove += (_, e) => { if (RowUnder(e) is { } row) Rows.SelectedItem = row; };
+        if (_theme.Look != Look.Tape) Rows.PreviewMouseMove += (_, e) => { if (_mouse.Moved() && RowUnder(e) is { } row) Rows.SelectedItem = row; };
         PreviewMouseWheel += OnWheel;
         Rows.PreviewMouseLeftButtonUp += (_, e) => { if (RowUnder(e) is { } row) Pick([row.Item]); };
         TogetherButton.Click += (_, _) => PickTogether();
@@ -196,6 +196,26 @@ public partial class ListWindow : Window
     }
 
     private void PickTogether() { if (Together is { Count: > 0 } all) Pick(all); }
+
+    private readonly RestingMouse _mouse = new();
+
+    /// <summary>
+    /// The list opens in the middle of the screen, where the mouse often is. WPF reports a move whenever something new is below it, and
+    /// that must not take the selection away from the arrow keys.
+    /// </summary>
+    internal sealed class RestingMouse
+    {
+        private Win32.POINT _at = Now();
+        private static Win32.POINT Now() { Win32.GetCursorPos(out var p); return p; }
+
+        public bool Moved() => Moved(Now());
+        internal bool Moved(Win32.POINT now)
+        {
+            if (now.X == _at.X && now.Y == _at.Y) return false;
+            _at = now;
+            return true;
+        }
+    }
 
     private static Row? RowUnder(MouseEventArgs e) => (e.OriginalSource as FrameworkElement)?.DataContext as Row;
 

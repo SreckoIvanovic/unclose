@@ -22,6 +22,8 @@ static class Program
     static int Main(string[] args)
     {
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2); // measure in the same pixels as the app
+        // A copy with this name is a program like any other, see tools/try-package.ps1
+        if (Path.GetFileNameWithoutExtension(Environment.ProcessPath) == "Unclose sample") { SampleWindow.Run("files"); return 0; }
         if (args is ["window", var mode]) { SampleWindow.Run(mode); return 0; }
         if (args is ["documents", var program, .. var files]) { MakeDocuments(program, files); return 0; }
         SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
@@ -62,6 +64,7 @@ static class Program
         {
             foreach (var name in what)
             {
+                await Settled();
                 Console.WriteLine($"== {name}");
                 await (name switch
                 {
@@ -104,6 +107,23 @@ static class Program
             if (!_app.HasExited) _app.Kill();
             Console.WriteLine("== log"); Console.WriteLine(File.ReadAllText(Path.Combine(Data, "log.txt")));
         }
+    }
+
+    /// <summary>Until everything that the last test closed is on the list.</summary>
+    static async Task Settled()
+    {
+        int count = Count();
+        for (int quiet = 0; quiet < 8; quiet++) { await Task.Delay(100); if (Count() != count) (count, quiet) = (Count(), 0); }
+    }
+
+    /// <summary>What the whole screen shows, to find out what went wrong. Only on the computers that GitHub tests on: nobody's windows are there.</summary>
+    static void Look(string name)
+    {
+        if (Environment.GetEnvironmentVariable("CI") == null) return;
+        var all = Screen.PrimaryScreen!.Bounds;
+        using var picture = new Bitmap(all.Width, all.Height);
+        using (var g = Graphics.FromImage(picture)) g.CopyFromScreen(all.Location, Point.Empty, all.Size);
+        picture.Save(Path.Combine(Directory.CreateDirectory(Path.Combine(Work, "screens")).FullName, name + ".png"));
     }
 
     // ---- Tests ----
@@ -621,7 +641,8 @@ static class Program
         await RestartApp(new Settings { Welcomed = true, KeepAfterRestart = false, OwnShortcut = ["charmap"] });
         Check("without \"remember after a restart\" the file is gone", !File.Exists(Path.Combine(Data, "closed.json")));
         var map = await OpenProgram("charmap.exe", "charmap");
-        Win32.SetForegroundWindow(map);
+        // The one that Explorer starts comes to the front by itself, but not while somebody types somewhere else
+        AutomationElement.FromHandle(map).SetFocus();
         await Task.Delay(1000);
         bool front = Win32.GetForegroundWindow() == map;
         Check("the shortcut is left to a program with its own", front && !IsHeld(), front ? null : "the window did not come to the front");
@@ -649,7 +670,7 @@ static class Program
     /// <summary>Places that are not folders on a disk.</summary>
     static async Task SpecialFolders()
     {
-        foreach (var (name, id) in new[] { ("This PC", "::{20D04FE0-3AEA-1069-A2D8-08002B30309D}"), ("Home", "::{F874310E-B6B7-47DC-BC84-B9E6B38F5903}"), ("Recycle Bin", "::{645FF040-5081-101B-9F08-00AA002F954E}") })
+        foreach (var (name, id) in new[] { ("This PC", "::{20D04FE0-3AEA-1069-A2D8-08002B30309D}"), HasTabs ? ("Home", "::{F874310E-B6B7-47DC-BC84-B9E6B38F5903}") : ("Quick access", "::{679F85CB-0220-4080-B29B-5540CC05AAB6}"), ("Recycle Bin", "::{645FF040-5081-101B-9F08-00AA002F954E}") })
         {
             if (Explorer.Tabs().Any(t => t.Folder.StartsWith(id, StringComparison.OrdinalIgnoreCase))) { Console.WriteLine($"   skipped: {name} is already open"); continue; }
             ExplorerTab? Find() => Explorer.Tabs().Find(t => t.Folder.StartsWith(id, StringComparison.OrdinalIgnoreCase));
@@ -701,7 +722,9 @@ static class Program
         string profile = Path.Combine(Work, name + "-profile");
         if (Directory.Exists(profile)) Directory.Delete(profile, true);
         Directory.CreateDirectory(profile);
-        File.WriteAllText(Path.Combine(profile, "First Run"), ""); // a profile that has seen Chrome's welcome screen
+        // A profile that has seen the welcome screen, and the news of this version
+        File.WriteAllText(Path.Combine(profile, "First Run"), "");
+        File.WriteAllText(Path.Combine(profile, "Local State"), $$$"""{"browser":{"last_whats_new_version":{{{FileVersionInfo.GetVersionInfo(chrome).FileMajorPart}}}}}""");
         string page1 = Path.Combine(Work, "one.html"), page2 = Path.Combine(Work, "two.html");
         File.WriteAllText(page1, "<title>Unclose test one</title>one"); File.WriteAllText(page2, "<title>Unclose test two</title>two");
         void Open(params string[] args) => Process.Start(new ProcessStartInfo(chrome, [$"--user-data-dir={profile}", "--no-first-run", "--no-default-browser-check", .. args]) { UseShellExecute = false });
@@ -739,6 +762,7 @@ static class Program
         await Task.Delay(3000);
         Press();
         Check("after the last window, the session comes back", await Until(() => Mine().Contains("Unclose test one"), 15000), string.Join(", ", Mine()));
+        Look(name + "-session");
         await Task.Delay(1500);
         for (int i = 0; i < 5 && FindWindow(h => ProgramRules.DataFolder(WindowReader.CommandLineOf(Win32.ProcessOf(h))) == profile && Win32.ClassName(h) == "Chrome_WidgetWin_1") is var w && w != 0; i++)
         { CloseWindow(w); await Task.Delay(800); }
@@ -752,6 +776,9 @@ static class Program
         if (Environment.GetEnvironmentVariable("CI") == null || InPrograms(@"Mozilla Firefox\firefox.exe") is not { } firefox) { Console.WriteLine("   skipped: no Firefox to try things with"); return; }
         string page1 = Path.Combine(Work, "one.html"), page2 = Path.Combine(Work, "two.html");
         File.WriteAllText(page1, "<title>Unclose test one</title>one"); File.WriteAllText(page2, "<title>Unclose test two</title>two");
+        // A new Firefox first wants its terms to be read, and lets no key through until then
+        File.WriteAllText(Path.Combine(Directory.CreateDirectory(Path.Combine(Path.GetDirectoryName(firefox)!, "distribution")).FullName, "policies.json"),
+            """{"policies":{"SkipTermsOfUse":true,"DontCheckDefaultBrowser":true,"OverrideFirstRunPage":"","OverridePostUpdatePage":"","DisableTelemetry":true}}""");
         IntPtr Find(string title) => FindWindow(h => Win32.ClassName(h) == "MozillaWindowClass" && Win32.Title(h).StartsWith(title));
         void Open(string page) => Process.Start(new ProcessStartInfo(firefox, ["-new-window", new Uri(page).AbsoluteUri]) { UseShellExecute = false });
         Open(page1);
@@ -760,11 +787,13 @@ static class Program
         Open(page2);
         Check("two windows of Firefox are open", await Until(() => Find("Unclose test two") != 0, 15000));
         await Task.Delay(3000);
+        Look("firefox-1");
         CloseWindow(Find("Unclose test two"));
         Check("a closed window is on the list", await Until(() => Last() is { Kind: ClosedKind.Browser }), Last()?.Kind.ToString());
         await Task.Delay(300);
         Press();
         Check("Firefox brings it back itself", await Until(() => Find("Unclose test two") != 0, 10000));
+        Look("firefox-2");
         await Task.Delay(3000);
 
         CloseWindow(Find("Unclose test two"));
@@ -775,6 +804,7 @@ static class Program
         await Task.Delay(2000);
         Press();
         Check("after the last window, the session comes back", await Until(() => Find("Unclose test one") != 0, 30000));
+        Look("firefox-3");
         await Task.Delay(1500);
         for (int i = 0; i < 5 && FindWindow(h => Win32.ClassName(h) == "MozillaWindowClass") is var w && w != 0; i++) { CloseWindow(w); await Task.Delay(1000); }
     }
@@ -816,9 +846,12 @@ static class Program
         await Task.Delay(1700);
         CloseWindow(map);
         await Task.Delay(700);
+        Cursor.Position = new Point(back.Width / 2, back.Height / 2);
+        await Task.Delay(100);
         Win32.KeysDown(Win32.VK_CONTROL, Win32.VK_SHIFT, 'T');
         await Task.Delay(600);
         Win32.KeysUp(Win32.VK_CONTROL, Win32.VK_SHIFT, 'T');
+        // A mouse that rests in the middle of the screen, on one of the rows, must not get in the way of the keys
         await Take("Recently closed", "list");
         Win32.PressKeys(0x28); // down, to the folder with two tabs
         await Task.Delay(200);
@@ -851,7 +884,7 @@ static class Program
             bool saved = await Until(() => Settings.Load(Path.Combine(Data, "settings.json")).Theme == theme, 2000);
             ToFront(settings);
             await Task.Delay(400);
-            Check($"{theme}: chosen", saved && Picture(settings, "settings-" + theme));
+            Check($"{theme}: chosen", saved && Picture(settings, "settings-" + theme), saved ? "no picture of it" : "not saved");
             ToFront(settings, stay: false);
 
             back.Activate();
@@ -879,7 +912,8 @@ static class Program
             ToFront(back.Handle);
             ToFront(card);
             await Task.Delay(100);
-            Check($"{theme}: the card, without taking the focus", focus && Picture(card, "card-" + theme));
+            bool drawn = Picture(card, "card-" + theme);
+            Check($"{theme}: the card, without taking the focus", focus && drawn, focus ? drawn ? null : "no picture of it" : "it has the focus");
             Check($"{theme}: the card goes away", await Until(() => Ours("Unclose") == 0, 6000));
 
             // Closed again, it is the last one on the list again
@@ -944,11 +978,17 @@ static class Program
     static async Task Idle(Process app)
     {
         await Task.Delay(3000); // the last card has to go away first
-        app.Refresh();
-        var cpu = app.TotalProcessorTime;
-        await Task.Delay(5000);
-        app.Refresh();
-        double percent = (app.TotalProcessorTime - cpu).TotalMilliseconds / 5000 / Environment.ProcessorCount * 100;
+        // Up to three times: .NET tidies up after itself a while after there was something to do
+        double percent = 100;
+        for (int i = 0; i < 3 && percent >= 0.5; i++)
+        {
+            app.Refresh();
+            var cpu = app.TotalProcessorTime;
+            await Task.Delay(5000);
+            app.Refresh();
+            percent = (app.TotalProcessorTime - cpu).TotalMilliseconds / 5000 / Environment.ProcessorCount * 100;
+            if (percent >= 0.5) Console.WriteLine($"   busy {percent:0.000}% of the processor");
+        }
         Check("almost no processor time when idle", percent < 0.5, $"{percent:0.000}% of the processor, {app.PrivateMemorySize64 / 1048576} MB");
     }
 

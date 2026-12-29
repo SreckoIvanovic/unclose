@@ -46,6 +46,8 @@ internal sealed class Stage : Canvas
     private readonly Prop _mouse;
     private readonly Live _words;
     private readonly Canvas _windows = new(), _above = new();
+    private readonly Prop _night = new(Props.Night, 0, 0, 1280, 720) { Opacity = 0 };
+    private string _faceTheme = "";
     private CardFace? _face;
     private string _title = "", _under = "";
     private double _keys, _keysShown, _wordsShown;
@@ -54,6 +56,9 @@ internal sealed class Stage : Canvas
 
     /// <summary>Where the middle of the words is.</summary>
     public double WordsAt { get; set; } = 640;
+
+    /// <summary>For the neon sign.</summary>
+    public bool Dark { set => _night.Opacity = value ? 1 : 0; }
 
     public double Time { get; private set; }
     public double Length { get; set; }
@@ -66,7 +71,7 @@ internal sealed class Stage : Canvas
         TextOptions.SetTextFormattingMode(this, TextFormattingMode.Ideal);
         _mouse = new Prop(Props.Mouse, 900, 600) { Opacity = 0 };
         _words = new Live(Words);
-        foreach (var part in new FrameworkElement[] { new Prop(Props.Desktop, 0, 0), _words, _windows, _above, _mouse }) Children.Add(part);
+        foreach (var part in new FrameworkElement[] { new Prop(Props.Desktop, 0, 0), _night, _words, _windows, _above, _mouse }) Children.Add(part);
     }
 
     // ---- The script ----
@@ -102,9 +107,12 @@ internal sealed class Stage : Canvas
 
     public void MouseTo(double at, double takes, double x, double y)
     {
-        Point from = default;
-        At(at, () => from = _mouse.At);
-        Tween(at, takes, p => _mouse.MoveTo(from.X + (x - from.X) * p, from.Y + (y - from.Y) * p - Math.Sin(p * Math.PI) * 14));
+        Point? start = null;
+        Tween(at, takes, p =>
+        {
+            var from = start ??= _mouse.At;
+            _mouse.MoveTo(from.X + (x - from.X) * p, from.Y + (y - from.Y) * p - Math.Sin(p * Math.PI) * 14);
+        });
     }
     public void MouseShown(double at, bool shown) => Tween(at, 0.25, p => _mouse.Opacity = shown ? p : 1 - p);
 
@@ -136,10 +144,10 @@ internal sealed class Stage : Canvas
         if (_wordsShown > 0)
         {
             dc.PushOpacity(_wordsShown);
-            var title = Props.Text(_title, 36, Props.B("#17352B"), Props.Signs);
+            var title = Props.Text(_title, 36, Props.B(_night.Opacity > 0 ? "#EAF6F0" : "#17352B"), Props.Signs);
             double y = _keysShown > 0 || _under != "" ? 588 : 612;
             dc.DrawText(title, new Point(WordsAt - title.Width / 2, y));
-            var under = Props.Text(_under, 18, Props.B("#38524A"));
+            var under = Props.Text(_under, 18, Props.B(_night.Opacity > 0 ? "#B9CCD6" : "#38524A"));
             dc.DrawText(under, new Point(WordsAt - under.Width / 2, y + 48));
             dc.Pop();
         }
@@ -154,10 +162,11 @@ internal sealed class Stage : Canvas
 
     public void ShowCard(string theme, CardMessage message, Drawing? icon = null, double scale = 1.25)
     {
-        if (_face == null || Skin.Current.Name != theme || !_above.Children.Contains(_face))
+        if (_face == null || _faceTheme != theme || !_above.Children.Contains(_face))
         {
             if (_face != null) _above.Children.Remove(_face);
             Skin.Use(Themes.Find(theme));
+            _faceTheme = theme;
             _face = CardFace.For(Skin.Current);
             _face.LayoutTransform = new ScaleTransform(scale, scale);
             _above.Children.Add(_face);

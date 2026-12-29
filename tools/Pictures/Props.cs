@@ -68,6 +68,13 @@ internal static class Props
         dc.DrawGeometry(B("#8DB3A4"), null, Geometry.Parse("M 0,520 C 260,440 470,540 700,510 C 930,480 1080,430 1280,500 L 1280,720 L 0,720 Z"));
         dc.DrawGeometry(B("#EFE9DA"), null, Geometry.Parse("M 0,610 C 300,560 520,600 760,590 C 980,580 1130,560 1280,585 L 1280,720 L 0,720 Z"));
     });
+    /// <summary>What covers it when the sun is down.</summary>
+    public static readonly Drawing Night = Draw(dc =>
+    {
+        dc.DrawRectangle(B("#101A38", 214), null, new Rect(0, 0, 1280, 720));
+        dc.DrawEllipse(B("#F4EFD8"), null, new Point(1010, 250), 44, 44);
+        for (int i = 0; i < 46; i++) dc.DrawEllipse(B("#F4F6FF", (byte)(90 + i * 53 % 150)), null, new Point(i * 397 % 1280, i * 211 % 330 + 10), 1 + i % 3 * 0.4, 1 + i % 3 * 0.4);
+    });
     private static Color Rgb2(string color) => B(color).Color;
 
     public static readonly Drawing Mouse = Draw(dc =>

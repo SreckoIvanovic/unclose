@@ -16,9 +16,9 @@ namespace Unclose.Pictures;
 
 internal static class Program
 {
-    private static readonly DateTime Now = DateTime.UtcNow;
+    private static DateTime Now => DateTime.UtcNow;
 
-    private static readonly (ClosedItem Item, Drawing Icon)[] Items =
+    private static (ClosedItem Item, Drawing Icon)[] Items =>
     [
         (new() { Kind = ClosedKind.FolderWindow, Folders = [@"C:\-\Holiday", @"C:\-\Photos", @"C:\-\Tickets"], ClosedAt = Now.AddSeconds(-4) }, Props.Folder),
         (new() { Kind = ClosedKind.Document, AppName = "Word", Document = @"C:\-\report.docx", ClosedAt = Now.AddSeconds(-7) }, Props.Document),
@@ -66,9 +66,9 @@ internal static class Program
     // ---- The film ----
 
     /// <summary>One folder is closed and comes back.</summary>
-    private static double First(Stage s, double t, bool talk)
+    private static double First(Stage s, double t, bool talk, out Prop folder)
     {
-        var folder = s.Window(Props.FolderWindow(640, 430, "Holiday", "Photos", "Tickets"), 150, 74, 640, 430);
+        folder = s.Window(Props.FolderWindow(640, 430, "Holiday", "Photos", "Tickets"), 150, 74, 640, 430);
         s.MouseShown(t + 0.2, true);
         s.MouseCloses(t + 0.4, 0.9, folder);
         if (talk) s.Say(t + 1.7, "Closed the wrong window?");
@@ -87,27 +87,24 @@ internal static class Program
     private static Stage Short()
     {
         var s = new Stage();
-        s.Length = First(s, 0, talk: false) + 0.3;
+        s.Length = First(s, 0, talk: false, out _) + 0.3;
         return s;
     }
 
     private static Stage Film()
     {
         var s = new Stage();
-        double t = First(s, 0, talk: true);
+        double t = First(s, 0, talk: true, out var folder);
 
         // Three at once
         var report = s.Window(Props.DocumentWindow(470, 420, "report.docx"), 610, 100, 470, 420, open: false);
         var player = s.Window(Props.PlayerWindow(400, 260), 790, 230, 400, 260, open: false);
-        var folder = s.Window(Props.FolderWindow(640, 430, "Holiday", "Photos", "Tickets"), 150, 74, 640, 430, open: false);
         s.KeysShown(t - 0.4, false);
         s.Say(t, "Closed a few too many?");
         s.Open(t - 0.1, report);
         s.Open(t + 0.15, player);
         s.MouseCloses(t + 0.9, 0.5, player);
         s.MouseCloses(t + 1.6, 0.4, report);
-        // The one that came back before is the one in front of the camera all the time; this one takes its place
-        s.At(t - 0.3, () => folder.Shown = 1);
         s.MouseCloses(t + 2.2, 0.5, folder);
         t += 3.2;
         s.Say(t, "Hold the shortcut for the list");
@@ -118,7 +115,6 @@ internal static class Program
         s.Tween(t + 0.96, 0.18, p => { if (list != null) list.Opacity = p; });
         s.KeysShown(t + 1.9, false);
         s.Say(t + 2.1, "and bring them back together.");
-        s.MouseTo(t + 1.9, 0.9, 800, 500);
         s.At(t + 2.0, () => s.MouseTo(s.Time, 0.9, Button().X, Button().Y));
         s.Sound(t + 3.3, "click");
         s.Tween(t + 3.35, 0.14, p => { if (list != null) list.Opacity = 1 - p; });
@@ -141,9 +137,8 @@ internal static class Program
         s.Say(t + 0.1, "Eight themes to choose from");
         foreach (var (theme, message, icon) in new[] { ("Paper", DoneReport, Props.Document), ("Reel", Done, Props.Folder), ("Neon", Done, Props.Folder), ("Cassette", DoneReport, Props.Document), ("Steel", Done, Props.Folder), ("Snow", DoneReport, Props.Document) })
         {
-            FrameworkElement? its = null;
             double start = t + 0.2;
-            s.At(start, () => { its = s.ShowList(theme, Items, selected: theme is "Reel" or "Cassette" ? 2 : 1, scale: 1, x: 400, y: 290); s.ShowCard(theme, message, icon); });
+            s.At(start, () => { s.ShowList(theme, Items, selected: theme is "Reel" or "Cassette" ? 2 : 1, scale: 1, x: 400, y: 290); s.ShowCard(theme, message, icon); s.Dark = theme == "Neon"; });
             s.Sound(start, "tick");
             t += 1.5;
         }
@@ -218,6 +213,7 @@ internal static class Program
         Keep("5-reel");
 
         s = Scene("Neon: the shop sign at night");
+        s.Dark = true;
         s.ShowList("Neon", Items, 0, 1.05, x: 400, y: 296);
         s.ShowCard("Neon", Done, Props.Folder, 1.5);
         Keep("6-neon");
@@ -236,7 +232,7 @@ internal static class Program
         // For the README, without a desktop: every list and card, and the settings
         foreach (var theme in Themes.All)
         {
-            var one = new Stage();
+            var one = new Stage { Dark = theme.Name == "Neon" };
             one.ShowList(theme.Name, Items, 1, 1, x: 330, y: 300);
             one.ShowCard(theme.Name, Done, Props.Folder, 1.2);
             one.Step(0);
@@ -275,7 +271,7 @@ internal static class Program
 
     private static void Center(Stage s)
     {
-        var part = (FrameworkElement)((Canvas)s.Children[3]).Children[^1];
+        var part = (FrameworkElement)((Canvas)s.Children[4]).Children[^1];
         part.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         Canvas.SetLeft(part, 640 - part.DesiredSize.Width / 2);
         Canvas.SetTop(part, 14);

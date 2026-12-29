@@ -62,9 +62,14 @@ try {
 
     '--- a program that comes back has to find its own files, not the ones of the package'
     # What a packaged app starts by itself writes into a hidden folder of the package instead.
-    $sample = Get-Item (Join-Path $root 'tests/Unclose.LiveTests/bin/Release/*/Unclose.LiveTests.exe')
+    # The sample is a copy of the test program, marked as a program with windows, so that it gets no console.
+    $test = Get-Item (Join-Path $root 'tests/Unclose.LiveTests/bin/Release/*/Unclose.LiveTests.exe')
+    $bytes = [IO.File]::ReadAllBytes($test.FullName)
+    $bytes[[BitConverter]::ToInt32($bytes, 0x3C) + 0x5C] = 2
+    $sample = Join-Path $test.DirectoryName 'Unclose sample.exe'
+    [IO.File]::WriteAllBytes($sample, $bytes)
     $mark = Join-Path $env:LOCALAPPDATA 'Unclose sample.txt'
-    $first = Open-Window $sample.FullName 'Unclose sample files' 'window files'
+    $first = Open-Window $sample 'Unclose sample files'
     Assert (Test-Path $mark) 'The sample program did not write its file.'
     Close-Window $first
     Wait-Log 'kept' 10
@@ -74,7 +79,7 @@ try {
     Wait-Until { Find-Window 'Unclose sample files' } 20 'The sample program did not come back.'
     Wait-Until { Test-Path $mark } 5 'It came back inside of the package.'
     Save-Screen 'package-reopened'
-    Get-Process Unclose.LiveTests | Stop-Process
+    Get-Process 'Unclose sample' | Stop-Process
 
     '--- a folder'
     $folder = New-Folder
