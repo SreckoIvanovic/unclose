@@ -7,9 +7,12 @@
         <Grid x:Name="All" Margin="20,20,20,12">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="440"/>
-                <ColumnDefinition Width="12"/>
-                <ColumnDefinition Width="316"/>
+                <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
             <StackPanel>
                 <Border Style="{StaticResource Group}">
                     <StackPanel>
@@ -75,7 +78,7 @@
 
                 <TextBlock x:Name="VersionText" Style="{StaticResource Small}" HorizontalAlignment="Left" Margin="4,0,0,4"/>
             </StackPanel>
-            <Border Grid.Column="2" Style="{StaticResource Group}">
+            <Border x:Name="ThemeGroup" Grid.Column="1" Width="316" Margin="12,0,0,12" Style="{StaticResource Group}">
                 <StackPanel>
                     <TextBlock x:Name="ThemeName" FontFamily="{DynamicResource TitleFont}" FontWeight="{DynamicResource TitleWeight}" FontSize="24" AutomationProperties.HeadingLevel="Level1"/>
                     <TextBlock x:Name="ThemeText" Style="{StaticResource Small}" Margin="0,2,0,12" MinHeight="36"/>

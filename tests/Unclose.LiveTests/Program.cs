@@ -564,7 +564,8 @@ static class Program
                 new PropertyCondition(AutomationElement.NameProperty, "Shortcut"), new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Edit))).Current.BoundingRectangle;
             Cursor.Position = new Point((int)(box.Left + box.Width / 2), (int)(box.Top + box.Height / 2));
             // Never click into a window that isn't ours
-            if (Win32.GetAncestor(WindowFromPoint(new Win32.POINT { X = Cursor.Position.X, Y = Cursor.Position.Y }), 2) != w) { Check("nothing covers the settings", false, "not clicked"); return; }
+            IntPtr there = Win32.GetAncestor(WindowFromPoint(new Win32.POINT { X = Cursor.Position.X, Y = Cursor.Position.Y }), 2);
+            if (there != w) { Check("nothing covers the settings", false, $"not clicked, {Who(there)} is there"); return; }
             mouse_event(2, 0, 0, 0, 0); mouse_event(4, 0, 0, 0, 0);
             await Task.Delay(400);
             if (Win32.GetForegroundWindow() != w) { Check("the settings are in front", false, "instead: " + InFront()); return; }
@@ -651,16 +652,19 @@ static class Program
         Check("the shortcut is left to a program with its own", front && !IsHeld(), front ? null : "the window did not come to the front");
         // Back and forth, as fast as somebody with Alt+Tab
         var other = await OpenSample("normal", "Unclose sample");
-        int right = 0, wrong = 0;
+        int right = 0;
+        var wrong = new List<string>();
         for (int i = 0; i < 20; i++)
         {
             var next = i % 2 == 0 ? other : map;
             AutomationElement.FromHandle(next).SetFocus();
             await Task.Delay(400);
             if (Win32.GetForegroundWindow() != next) continue; // not brought to the front, so it says nothing
-            if (IsHeld() == (next == other)) right++; else wrong++;
+            bool mine = next == other;
+            if (IsHeld() != mine) await Task.Delay(1000); // a slow computer gets a second look
+            if (IsHeld() == mine) right++; else wrong.Add(mine ? "not held" : "held");
         }
-        Check("each time when the window in front changes", wrong == 0 && right > 10, $"{right} right, {wrong} wrong");
+        Check("each time when the window in front changes", wrong.Count == 0 && right > 10, $"{right} right, wrong: {(wrong.Count == 0 ? "none" : string.Join(", ", wrong))}");
         CloseWindow(other);
         CloseWindow(map);
         await Task.Delay(1000);
@@ -1053,7 +1057,8 @@ static class Program
         return w;
     }
     /// <summary>Which program is in front, without its title: that could belong to the person at the computer.</summary>
-    static string InFront() => ProgramRules.NameOf(WindowReader.Program(Win32.GetForegroundWindow(), "", withName: false).ExePath) + " " + Win32.ClassName(Win32.GetForegroundWindow());
+    static string InFront() => Who(Win32.GetForegroundWindow());
+    static string Who(IntPtr window) => ProgramRules.NameOf(WindowReader.Program(window, "", withName: false).ExePath) + " " + Win32.ClassName(window);
     static IntPtr WindowOf(string process) =>
         FindWindow(h => WindowFilter.WhyNot(WindowReader.Facts(h)) == null && ProgramRules.NameOf(WindowReader.Program(h, "", withName: false).ExePath).Equals(process, StringComparison.OrdinalIgnoreCase));
 

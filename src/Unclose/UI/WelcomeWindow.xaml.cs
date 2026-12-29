@@ -12,7 +12,7 @@ public partial class WelcomeWindow : Window
         Skin.Scale(All, 460, 460);
         if (!cameBack)
         {
-            Heading.Text = $"Close this window, then press {shortcut}.";
+            Heading.Text = $"Close this window,\nthen press {shortcut}.";
             Body.Text = "That is all there is to learn.";
             return;
         }

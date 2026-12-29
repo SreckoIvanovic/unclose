@@ -155,6 +155,11 @@ public class LookTests
             Assert.True(card.PixelWidth <= room.Width && card.PixelHeight <= room.Height / 1.5, $"The card '{name}' is {card.PixelWidth} x {card.PixelHeight}");
             if (name == "long") Ui.Keep(card, $"large-card-{theme}");
         }
+        // The settings may scroll, but only down
+        Skin.Use(Themes.Find(theme));
+        var settings = DrawInside(new SettingsWindow(new Settings { Theme = theme }, _ => { }, _ => true, _ => { }, _ => Task.FromResult(false)) { MaxHeight = double.PositiveInfinity }, scale: 1);
+        Ui.Keep(settings, $"large-settings-{theme}");
+        Assert.True(settings.PixelWidth <= room.Width - 34, $"The settings are {settings.PixelWidth} wide, the screen {room.Width}");
     });
 
     [Fact]

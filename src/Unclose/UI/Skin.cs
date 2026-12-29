@@ -87,6 +87,9 @@ internal static class Skin
         return scale;
     }
 
+    /// <summary>Whether something this wide is still on the screen when it gets as large as text should be.</summary>
+    public static bool Fits(double width) => width * TextScale <= Room.Width;
+
     /// <summary>A title bar that goes with the theme, now and after another one is chosen.</summary>
     public static void TitleBar(Window window)
     {

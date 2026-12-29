@@ -48,7 +48,14 @@ public partial class SettingsWindow : Window
         ShowTheme();
         Skin.Changed += ShowTheme;
         Closed += (_, _) => Skin.Changed -= ShowTheme;
-        Skin.Scale(All);
+        if (!Skin.Fits(840))
+        {
+            // The text is too large for two columns, so the themes go below
+            (ThemeGroup.Width, ThemeGroup.Margin) = (double.NaN, new Thickness(0, 0, 0, 12));
+            Grid.SetColumn(ThemeGroup, 0);
+            Grid.SetRow(ThemeGroup, 1);
+        }
+        Skin.Scale(All, 510);
         (MaxHeight, MaxWidth) = (Skin.Room.Height, Skin.Room.Width);
 
         KeepSwitch.IsChecked = settings.KeepAfterRestart;
