@@ -104,6 +104,7 @@ public sealed class Settings
     public bool KeepAfterRestart { get; set; } = true;
     public bool ShowCard { get; set; } = true;
     public bool StartWithWindows { get; set; }
+    public string Theme { get; set; } = Themes.Enamel.Name;
     public bool Welcomed { get; set; }
 
     /// <summary>Programs that never go on the list.</summary>
@@ -119,6 +120,7 @@ public sealed class Settings
         s.Excluded ??= [];
         s.OwnShortcut ??= [.. ProgramRules.OwnShortcut];
         if (Core.Shortcut.Parse(s.Shortcut) == null) s.Shortcut = Core.Shortcut.Default;
+        s.Theme = Themes.Find(s.Theme).Name;
         s.Remember = Math.Clamp(s.Remember, 1, 200);
         return s;
     }

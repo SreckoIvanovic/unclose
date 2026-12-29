@@ -6,8 +6,8 @@ using Unclose.Native;
 
 namespace Unclose.UI;
 
-public sealed record TrayState(string Shortcut, bool Paused, bool AnythingToReopen);
-public sealed record TrayActions(Action ReopenLast, Action ShowList, Action TogglePause, Action Settings, Action Watch, Action Forget, Action Quit);
+public sealed record TrayState(string Shortcut, bool Paused, bool AnythingToReopen, int Together);
+public sealed record TrayActions(Action ReopenLast, Action ReopenTogether, Action ShowList, Action TogglePause, Action Settings, Action Watch, Action Forget, Action Quit);
 
 /// <summary>The icon next to the clock, with a menu that looks like the rest of the app.</summary>
 public sealed class TrayIcon : IDisposable
@@ -47,6 +47,7 @@ public sealed class TrayIcon : IDisposable
             menu.Items.Add(item);
         }
         Add("Reopen last closed", _actions.ReopenLast, s.Shortcut, s.AnythingToReopen);
+        if (s.Together > 1) Add($"Reopen the last {s.Together}, closed together", _actions.ReopenTogether);
         Add("Recently closed", _actions.ShowList, "hold", s.AnythingToReopen);
         menu.Items.Add(new Separator());
         Add("Pause", _actions.TogglePause, check: s.Paused);

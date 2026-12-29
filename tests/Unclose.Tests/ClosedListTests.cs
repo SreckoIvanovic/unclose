@@ -158,4 +158,24 @@ public sealed class PendingClosesTests
 
         Assert.Equal(["a", "b"], p.TakeAll());
     }
+
+    private static ClosedItem ClosedAt(int secondsAgo) => new() { AppName = $"P{secondsAgo}", ClosedAt = new DateTime(2026, 12, 24, 12, 0, 0, DateTimeKind.Utc).AddSeconds(-secondsAgo) };
+
+    [Fact]
+    public void Things_closed_within_a_minute_belong_together()
+    {
+        ClosedItem[] items = [ClosedAt(0), ClosedAt(20), ClosedAt(60), ClosedAt(61), ClosedAt(100), ClosedAt(500)];
+        Assert.Equal(items[..3], ClosedList.Together(items, items[0]));
+        Assert.Equal(items[..3], ClosedList.Together(items, items[2])); // whichever of them is asked about
+        Assert.Equal(items[3..5], ClosedList.Together(items, items[3]));
+        Assert.Equal(items[5..], ClosedList.Together(items, items[5]));
+    }
+
+    [Fact]
+    public void Something_that_is_not_on_the_list_is_alone()
+    {
+        var other = ClosedAt(1);
+        Assert.Equal([other], ClosedList.Together([ClosedAt(0)], other));
+        Assert.Equal([other], ClosedList.Together([], other));
+    }
 }

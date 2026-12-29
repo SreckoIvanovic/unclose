@@ -5,6 +5,9 @@ public sealed class ClosedList(int capacity = ClosedList.DefaultCapacity)
 {
     public const int DefaultCapacity = 25;
 
+    /// <summary>Things closed within this time belong together.</summary>
+    public static readonly TimeSpan TogetherTime = TimeSpan.FromMinutes(1);
+
     private readonly List<ClosedItem> _items = [];
     private int _capacity = capacity;
 
@@ -36,6 +39,23 @@ public sealed class ClosedList(int capacity = ClosedList.DefaultCapacity)
 
     /// <summary>Removes and returns the newest item, or null when there is nothing to reopen.</summary>
     public ClosedItem? TakeLast() => _items.Count == 0 ? null : Take(_items[0].Id);
+
+    /// <summary>
+    /// Everything that was closed together with this item, newest first: within a minute, counted back from the newest one.
+    /// Just the item itself when it was closed alone.
+    /// </summary>
+    public static IReadOnlyList<ClosedItem> Together(IReadOnlyList<ClosedItem> items, ClosedItem item)
+    {
+        for (int first = 0; first < items.Count;)
+        {
+            int end = first + 1;
+            while (end < items.Count && items[first].ClosedAt - items[end].ClosedAt <= TogetherTime) end++;
+            var group = items.Skip(first).Take(end - first).ToList();
+            if (group.Contains(item)) return group;
+            first = end;
+        }
+        return [item];
+    }
 
     public ClosedItem? Take(Guid id)
     {

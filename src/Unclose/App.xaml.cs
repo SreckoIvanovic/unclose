@@ -31,7 +31,7 @@ public partial class App : Application
     private WatchWindow? _watchWindow;
     private SettingsWindow? _settingsWindow;
     private Point? _welcomeWasAt;
-    private bool _paused, _shuttingDown;
+    private bool _paused, _shuttingDown, _reopening;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -56,6 +56,10 @@ public partial class App : Application
         Log.Write("Started");
 
         _settings = Settings.Load(AppFolder.Settings);
+        Skin.ReadTextScale();
+        Skin.Use(Themes.Find(_settings.Theme));
+        SystemParameters.StaticPropertyChanged += (_, x) => { if (x.PropertyName == nameof(SystemParameters.HighContrast)) Dispatcher.BeginInvoke(Skin.Refresh); };
+
         _list.Capacity = _settings.Remember;
         if (_settings.KeepAfterRestart && JsonFile.Read<List<ClosedItem>>(AppFolder.ClosedList) is { } saved) _list.Load(saved);
         if (!_settings.KeepAfterRestart) DeleteList();
@@ -78,13 +82,13 @@ public partial class App : Application
         _watcher.Start();
 
         _restorer = new Restorer(beforeKeys: () => Dispatcher.Invoke(() => _hotkey?.LeaveToFront()));
-        _tray = new TrayIcon(_messages, () => new TrayState(_settings.Shortcut, _paused, _list.Items.Count > 0),
-            new TrayActions(ReopenLast, ShowList, TogglePause, ShowSettings, ShowWatchWindow, Forget, Shutdown));
+        _tray = new TrayIcon(_messages, () => new TrayState(_settings.Shortcut, _paused, _list.Items.Count > 0, LastTogether.Count),
+            new TrayActions(ReopenLast, () => _ = ReopenTogether(LastTogether), ShowList, TogglePause, ShowSettings, ShowWatchWindow, Forget, Shutdown));
 
         _hotkey = new HotkeyService(_messages);
         _hotkey.Pressed += () => { if (_listWindow != null) _listWindow.SelectNext(); else ReopenLast(); };
         _hotkey.LongPressed += ShowList;
-        _hotkey.Taken += () => Say(new CardMessage($"Another app is using {_settings.Shortcut}", "Pick a different shortcut", Link: "Open settings", OnLink: ShowSettings));
+        _hotkey.Taken += () => Say(new CardMessage(CardKind.Note, $"Another app is using {_settings.Shortcut}", "Pick a different shortcut", Link: "Open settings", OnLink: ShowSettings));
         _hotkey.Set(_settings.Shortcut, _settings.OwnShortcut);
 
         if (e.Args.Contains("--watch")) ShowWatchWindow();
@@ -136,12 +140,14 @@ public partial class App : Application
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Log.Error("Deleting the list", ex); }
     }
 
+    private IReadOnlyList<ClosedItem> LastTogether => _list.Items.Count == 0 ? [] : ClosedList.Together(_list.Items, _list.Items[0]);
+
     private void Forget()
     {
         _list.Clear();
         _notes.Clear();
         DeleteList();
-        Say(new CardMessage("Everything is forgotten"));
+        Say(new CardMessage(CardKind.Note, "Everything is forgotten"));
     }
 
     // ---- Reopening ----
@@ -156,38 +162,67 @@ public partial class App : Application
         }
         await _watcher!.Flush();
         if (_list.TakeLast() is { } item) await Reopen(item);
-        else Say(new CardMessage("Nothing to reopen yet"));
+        else Say(new CardMessage(CardKind.Note, "Nothing to reopen yet"));
     }
 
     private async Task Reopen(ClosedItem item)
     {
         var icon = Icons.For(item);
+        var (name, drawer) = (ItemText.Name(item), ItemText.Drawer(item));
         var work = _restorer!.Restore(item);
         // Big programs take a while. Say that the press was heard.
-        if (await Task.WhenAny(work, Task.Delay(700)) != work) Say(new CardMessage("Reopening " + ItemText.Name(item), Icon: icon));
+        if (await Task.WhenAny(work, Task.Delay(700)) != work) Say(new CardMessage(CardKind.Working, "Reopening " + name, Name: name, Drawer: drawer, Icon: icon));
 
         var result = await work;
         switch (result.Outcome)
         {
             case RestoreOutcome.Done:
-                Say(new CardMessage(ItemText.Reopened(item), ItemText.ReopenedDetail(item), icon));
-                _hotkey?.Keep(TimeSpan.FromSeconds(4), result.Window);
-                if (item.Document != null) _watcher?.Remember(result.Window, item.Document);
+                Say(new CardMessage(CardKind.Done, ItemText.Reopened(item), ItemText.ReopenedDetail(item), name, drawer, icon));
+                CameBack(item, result);
                 break;
             case RestoreOutcome.FileGone:
                 string? folder = item.Document is { } d ? Path.GetDirectoryName(d) : null;
                 bool canOpen = folder != null && Directory.Exists(folder);
-                Say(new CardMessage($"{result.Missing} is no longer there", Icon: icon, Link: canOpen ? "Open its folder" : null,
-                    OnLink: canOpen ? () => _ = _restorer.Restore(new ClosedItem { Kind = ClosedKind.FolderWindow, Folders = [folder!] }) : null));
+                Say(new CardMessage(CardKind.Problem, $"{result.Missing} is no longer there", null, name, drawer, icon, canOpen ? "Open its folder" : null,
+                    canOpen ? () => _ = _restorer.Restore(new ClosedItem { Kind = ClosedKind.FolderWindow, Folders = [folder!] }) : null));
                 break;
             case RestoreOutcome.ProgramGone:
-                Say(new CardMessage($"{result.Missing} is no longer installed there"));
+                Say(new CardMessage(CardKind.Problem, $"{result.Missing} is no longer installed there", null, name, drawer));
                 break;
             default:
                 _list.Add(item); // nothing came back, so it is not lost either
-                Say(new CardMessage("Couldn't reopen " + ItemText.Name(item), "It is still on the list", icon));
+                Say(new CardMessage(CardKind.Problem, "Couldn't reopen " + name, "It is still on the list", name, drawer, icon));
                 break;
         }
+    }
+
+    /// <summary>Everything that was closed together. The one closed first comes back last and so ends up in front, like it was.</summary>
+    private async Task ReopenTogether(IReadOnlyList<ClosedItem> items)
+    {
+        if (_reopening) return;
+        _reopening = true;
+        try
+        {
+            int back = 0;
+            for (int i = 0; i < items.Count; i++)
+            {
+                if (_list.Take(items[i].Id) is not { } item) continue;
+                string name = ItemText.Name(item);
+                Say(new CardMessage(CardKind.Working, $"Reopening {i + 1} of {items.Count}", name, $"{i + 1} of {items.Count}: {name}", ItemText.Drawer(item), Icons.For(item)));
+                var result = await _restorer!.Restore(item);
+                if (result.Outcome == RestoreOutcome.Done) { back++; CameBack(item, result); }
+                else if (result.Outcome == RestoreOutcome.Failed) _list.Add(item);
+            }
+            var (heading, detail) = ItemText.ReopenedTogether(back, items.Count);
+            Say(new CardMessage(back > 0 ? CardKind.Done : CardKind.Problem, heading, detail, $"{back} {(back == 1 ? "window" : "windows")}"));
+        }
+        finally { _reopening = false; }
+    }
+
+    private void CameBack(ClosedItem item, RestoreResult result)
+    {
+        _hotkey?.Keep(TimeSpan.FromSeconds(4), result.Window);
+        if (item.Document != null) _watcher?.Remember(result.Window, item.Document);
     }
 
     // ---- Windows ----
@@ -203,9 +238,16 @@ public partial class App : Application
         if (_listWindow != null) { _listWindow.Dismiss(); return; }
         await _watcher!.Flush();
         if (_listWindow != null) return;
-        _listWindow = new ListWindow(_list.Items, item => { if (_list.Take(item.Id) is { } taken) _ = Reopen(taken); }, item => _list.Take(item.Id));
+        Skin.ReadTextScale();
+        _listWindow = new ListWindow(_list.Items, Pick, item => _list.Take(item.Id));
         _listWindow.Closed += (_, _) => _listWindow = null;
         _listWindow.Show();
+    }
+
+    private void Pick(IReadOnlyList<ClosedItem> items)
+    {
+        if (items.Count > 1) _ = ReopenTogether(items);
+        else if (_list.Take(items[0].Id) is { } taken) _ = Reopen(taken);
     }
 
     private void ShowWelcome(bool cameBack, Point at = default)
@@ -271,6 +313,7 @@ public partial class App : Application
         TellWatcher();
         if (shortcutBefore == _settings.Shortcut && !ownBefore.SequenceEqual(_settings.OwnShortcut)) _hotkey?.Set(_settings.Shortcut, _settings.OwnShortcut);
         if (startedBefore != _settings.StartWithWindows) AutoStart.Apply(_settings.StartWithWindows);
+        if (Skin.Chosen.Name != _settings.Theme) Skin.Use(Themes.Find(_settings.Theme));
         _tray?.Refresh();
     }
 }

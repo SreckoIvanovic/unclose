@@ -2,7 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="What Unclose sees" Width="640" Height="460" MinWidth="420" MinHeight="260" WindowStartupLocation="CenterScreen"
-        Background="{StaticResource Back}" Foreground="{StaticResource Fg}" FontFamily="{StaticResource TextFont}" FontSize="13" UseLayoutRounding="True">
+        Background="{DynamicResource Back}" Foreground="{DynamicResource Text}" FontFamily="{StaticResource TextFont}" FontSize="13" UseLayoutRounding="True">
     <Grid Margin="20,16,20,16">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
@@ -20,7 +20,7 @@
             </ItemsControl.Template>
             <ItemsControl.ItemTemplate>
                 <DataTemplate>
-                    <Border BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Padding="0,8,10,8">
+                    <Border BorderBrush="{DynamicResource Edge}" BorderThickness="0,0,0,1" Padding="0,8,10,8">
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="66"/>
@@ -28,16 +28,16 @@
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="220"/>
                             </Grid.ColumnDefinitions>
-                            <TextBlock Text="{Binding At, StringFormat=HH:mm:ss}" Foreground="{StaticResource Dim}"/>
-                            <TextBlock x:Name="mark" Grid.Column="1" Text="&#xE711;" FontFamily="{StaticResource IconFont}" FontSize="11" Foreground="{StaticResource Dim}" VerticalAlignment="Center"/>
+                            <TextBlock Text="{Binding At, StringFormat=HH:mm:ss}" Foreground="{DynamicResource Quiet}"/>
+                            <TextBlock x:Name="mark" Grid.Column="1" Text="&#xE711;" FontFamily="{StaticResource IconFont}" FontSize="11" Foreground="{DynamicResource Quiet}" VerticalAlignment="Center"/>
                             <TextBlock Grid.Column="2" Text="{Binding What}" TextTrimming="CharacterEllipsis" Margin="0,0,12,0"/>
-                            <TextBlock Grid.Column="3" Text="{Binding Reason}" Foreground="{StaticResource Dim}" TextWrapping="Wrap"/>
+                            <TextBlock Grid.Column="3" Text="{Binding Reason}" Foreground="{DynamicResource Quiet}" TextWrapping="Wrap"/>
                         </Grid>
                     </Border>
                     <DataTemplate.Triggers>
                         <DataTrigger Binding="{Binding Kept}" Value="True">
                             <Setter TargetName="mark" Property="Text" Value="&#xE73E;"/>
-                            <Setter TargetName="mark" Property="Foreground" Value="{StaticResource Accent}"/>
+                            <Setter TargetName="mark" Property="Foreground" Value="{DynamicResource Accent}"/>
                         </DataTrigger>
                     </DataTemplate.Triggers>
                 </DataTemplate>

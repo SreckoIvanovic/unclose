@@ -79,4 +79,17 @@ public sealed class ItemTextTests
     [InlineData(100000, "yesterday")]
     [InlineData(400000, "4 days ago")]
     public void How_long_ago(int seconds, string expected) => Assert.Equal(expected, ItemText.Ago(TimeSpan.FromSeconds(seconds)));
+
+    [Theory]
+    [InlineData(3, 3, "Reopened 3 windows", null)]
+    [InlineData(1, 3, "Reopened 1 window", "2 of 3 couldn't be reopened")]
+    [InlineData(0, 2, "Couldn't reopen these 2", "They are still on the list")]
+    public void Several_at_once(int back, int all, string heading, string? detail) => Assert.Equal((heading, detail), ItemText.ReopenedTogether(back, all));
+
+    [Theory]
+    [InlineData(20, "0:00")]
+    [InlineData(5 * 60, "-0:05")]
+    [InlineData(3 * 3600 + 60, "-3:01")]
+    [InlineData(50 * 3600, "-2 d")]
+    public void How_far_back_on_the_tape(int seconds, string counter) => Assert.Equal(counter, ItemText.Counter(TimeSpan.FromSeconds(seconds)));
 }

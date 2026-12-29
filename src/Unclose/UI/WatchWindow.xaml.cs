@@ -10,6 +10,6 @@ public partial class WatchWindow : Window
     {
         InitializeComponent();
         Notes.ItemsSource = notes;
-        SourceInitialized += (_, _) => DarkTitleBar.Apply(this);
+        Skin.TitleBar(this);
     }
 }

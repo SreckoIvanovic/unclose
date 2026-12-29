@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
@@ -34,6 +35,20 @@ public partial class SettingsWindow : Window
             choice.Checked += (_, _) => _change(s => s.Remember = n);
             RememberChoices.Children.Add(choice);
         }
+        foreach (var theme in Themes.All)
+        {
+            var sample = new RadioButton { Content = new ThemeSample(theme), Tag = theme.Name, Style = (Style)FindResource("Sample"), IsChecked = settings.Theme == theme.Name };
+            AutomationProperties.SetName(sample, "Theme: " + theme.Name);
+            AutomationProperties.SetHelpText(sample, theme.Description);
+            sample.Checked += (_, _) => _change(s => s.Theme = theme.Name);
+            ThemeChoices.Children.Add(sample);
+        }
+        ShowTheme();
+        Skin.Changed += ShowTheme;
+        Closed += (_, _) => Skin.Changed -= ShowTheme;
+        Skin.Scale(All);
+        (MaxHeight, MaxWidth) = (SystemParameters.WorkArea.Height, SystemParameters.WorkArea.Width);
+
         KeepSwitch.IsChecked = settings.KeepAfterRestart;
         CardSwitch.IsChecked = settings.ShowCard;
         AutoStartSwitch.IsChecked = settings.StartWithWindows;
@@ -52,7 +67,15 @@ public partial class SettingsWindow : Window
         ShortcutBox.GotKeyboardFocus += (_, _) => { _typingShortcut(true); ShortcutBox.Text = "Press the new keys"; };
         ShortcutBox.LostKeyboardFocus += (_, _) => { _typingShortcut(false); ShortcutBox.Text = _shortcut; };
         ShortcutBox.PreviewKeyDown += OnShortcutKey;
-        SourceInitialized += (_, _) => DarkTitleBar.Apply(this);
+        Skin.TitleBar(this);
+    }
+
+    private void ShowTheme()
+    {
+        // A contrast theme of Windows comes before ours, so then there is nothing to choose
+        ThemeName.Text = Skin.Current.Name;
+        ThemeText.Text = SystemParameters.HighContrast ? "Unclose uses the colors of the contrast theme in Windows." : Skin.Current.Description;
+        ThemeChoices.Visibility = SystemParameters.HighContrast ? Visibility.Collapsed : Visibility.Visible;
     }
 
     /// <summary>Not Click: a screen reader turns a switch without clicking it.</summary>

@@ -1,61 +1,241 @@
 <Window x:Class="Unclose.UI.ListWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="clr-namespace:Unclose.UI"
         Title="Recently closed" WindowStyle="None" AllowsTransparency="True" Background="Transparent" ShowInTaskbar="False" Topmost="True"
-        ResizeMode="NoResize" Width="488" SizeToContent="Height" FontFamily="{StaticResource TextFont}" UseLayoutRounding="True">
-    <Grid Margin="24">
-        <Border Background="{StaticResource Back}" CornerRadius="16">
-            <Border.Effect>
-                <DropShadowEffect BlurRadius="24" ShadowDepth="4" Direction="270" Opacity="0.5"/>
-            </Border.Effect>
-        </Border>
-        <Border BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="16" Padding="8,14,8,10">
-            <StackPanel>
-                <TextBlock Text="Recently closed" FontFamily="{StaticResource TitleFont}" FontSize="16" FontWeight="SemiBold" Foreground="{StaticResource Fg}" Margin="12,0,12,10"/>
-                <TextBlock x:Name="Empty" Text="Nothing to reopen yet" Foreground="{StaticResource Dim}" FontSize="14" Margin="12,16,12,24" HorizontalAlignment="Center"/>
-                <ListBox x:Name="Rows" Background="Transparent" BorderThickness="0" Foreground="{StaticResource Fg}" HorizontalContentAlignment="Stretch"
-                         ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Disabled" FocusVisualStyle="{x:Null}"
-                         AutomationProperties.Name="Recently closed">
-                    <ListBox.ItemContainerStyle>
-                        <Style TargetType="ListBoxItem">
-                            <Setter Property="AutomationProperties.Name" Value="{Binding Spoken}"/>
-                            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
-                            <Setter Property="Template">
-                                <Setter.Value>
-                                    <ControlTemplate TargetType="ListBoxItem">
-                                        <Border x:Name="bg" Background="Transparent" CornerRadius="10" Padding="12,8" Cursor="Hand">
-                                            <ContentPresenter/>
-                                        </Border>
-                                        <ControlTemplate.Triggers>
-                                            <Trigger Property="IsSelected" Value="True">
-                                                <Setter TargetName="bg" Property="Background" Value="#330A84FF"/>
-                                            </Trigger>
-                                        </ControlTemplate.Triggers>
-                                    </ControlTemplate>
-                                </Setter.Value>
-                            </Setter>
-                        </Style>
-                    </ListBox.ItemContainerStyle>
-                    <ListBox.ItemTemplate>
-                        <DataTemplate>
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="44"/>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                </Grid.ColumnDefinitions>
-                                <Image Source="{Binding Icon}" Width="28" Height="28" HorizontalAlignment="Left" RenderOptions.BitmapScalingMode="HighQuality"/>
-                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                    <TextBlock Text="{Binding Name}" FontSize="14" TextTrimming="CharacterEllipsis"/>
-                                    <TextBlock Text="{Binding Detail}" FontSize="12" Foreground="{StaticResource Dim}" TextTrimming="CharacterEllipsis"/>
+        ResizeMode="NoResize" SizeToContent="WidthAndHeight" FontFamily="{StaticResource TextFont}" UseLayoutRounding="True">
+    <Window.Resources>
+        <!-- What a row says. The quiet color comes in as the border color of its container. -->
+        <DataTemplate x:Key="RowText">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="42"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <Image Source="{Binding Icon}" Width="28" Height="28" HorizontalAlignment="Left" RenderOptions.BitmapScalingMode="HighQuality"/>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding Name}" FontSize="14" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock Text="{Binding Detail}" FontSize="12" Foreground="{Binding BorderBrush, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" TextTrimming="CharacterEllipsis"/>
+                </StackPanel>
+                <TextBlock Grid.Column="2" Text="{Binding Ago}" FontSize="12" Foreground="{Binding BorderBrush, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" VerticalAlignment="Center" Margin="16,0,0,0"/>
+            </Grid>
+        </DataTemplate>
+
+        <Style x:Key="Row" TargetType="ListBoxItem">
+            <Setter Property="AutomationProperties.Name" Value="{Binding Spoken}"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource InkQuiet}"/>
+            <Setter Property="ContentTemplate" Value="{StaticResource RowText}"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Style.Triggers>
+                <Trigger Property="IsSelected" Value="True">
+                    <Setter Property="Foreground" Value="{DynamicResource OnPick}"/>
+                    <Setter Property="BorderBrush" Value="{DynamicResource OnPickQuiet}"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="SimpleRow" TargetType="ListBoxItem" BasedOn="{StaticResource Row}">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="bg" Background="Transparent" CornerRadius="10" Padding="12,8">
+                            <ContentPresenter/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="bg" Property="Background" Value="{DynamicResource Pick}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- The board in a doorway that says who is on which floor -->
+        <Style x:Key="SignRow" TargetType="ListBoxItem" BasedOn="{StaticResource Row}">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Grid Background="Transparent">
+                            <Border Height="1" VerticalAlignment="Top" Background="{DynamicResource Edge}" Margin="14,0"/>
+                            <Border x:Name="bg" Padding="14,8">
+                                <ContentPresenter/>
+                            </Border>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="bg" Property="Background" Value="{DynamicResource Pick}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Index cards, each one a little in front of the one above it -->
+        <Style x:Key="DrawerRow" TargetType="ListBoxItem" BasedOn="{StaticResource Row}">
+            <Setter Property="Foreground" Value="{DynamicResource OnCard}"/>
+            <Setter Property="Margin" Value="0,0,0,-18"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <ui:IndexCard x:Name="card" Height="76" Tab="236" TabLeft="{Binding TabLeft}" Fill="{Binding Paper}">
+                            <Grid Margin="0,0,14,0">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Top" Margin="{Binding TabInside}">
+                                    <Image Source="{Binding Icon}" Width="18" Height="18" Margin="0,0,8,0" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                    <TextBlock Text="{Binding Name}" MaxWidth="178" FontSize="13" FontFamily="{DynamicResource TitleFont}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
                                 </StackPanel>
-                                <TextBlock Grid.Column="2" Text="{Binding Ago}" FontSize="12" Foreground="{StaticResource Dim}" VerticalAlignment="Center" Margin="16,0,0,0"/>
+                                <TextBlock Text="{Binding Detail}" FontSize="12" VerticalAlignment="Top" Margin="14,33,0,0"/>
+                                <TextBlock Text="{Binding Ago}" FontSize="12" VerticalAlignment="Top" HorizontalAlignment="Right" Margin="0,33,0,0"/>
                             </Grid>
-                        </DataTemplate>
-                    </ListBox.ItemTemplate>
-                </ListBox>
-                <TextBlock x:Name="Hint" Text="Enter reopens  -  Delete forgets  -  Esc closes" FontSize="12" Foreground="{StaticResource Dim}" Margin="12,8,12,0"/>
+                        </ui:IndexCard>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="card" Property="Fill" Value="{DynamicResource Pick}"/>
+                                <Setter TargetName="card" Property="RenderTransform">
+                                    <Setter.Value><TranslateTransform Y="-6"/></Setter.Value>
+                                </Setter>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <Trigger Property="IsSelected" Value="True">
+                    <Setter Property="Foreground" Value="{DynamicResource OnPick}"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- Pieces of one long tape -->
+        <Style x:Key="TapeRow" TargetType="ListBoxItem" BasedOn="{StaticResource Row}">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border Width="136" Height="58" Background="{DynamicResource Material}" Padding="0,5">
+                            <Border x:Name="bg" Margin="1.5,0" Background="{DynamicResource Raised}" Padding="10,0">
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding Name}" FontSize="13" FontFamily="{DynamicResource TitleFont}" TextTrimming="CharacterEllipsis"/>
+                                    <TextBlock Text="{Binding Counter}" FontSize="12" FontFamily="{DynamicResource TitleFont}" Foreground="{TemplateBinding Foreground}" Margin="0,2,0,0"/>
+                                </StackPanel>
+                            </Border>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="bg" Property="Background" Value="{DynamicResource Pick}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="FootButton" TargetType="Button">
+            <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="bg" BorderBrush="{DynamicResource Ink}" BorderThickness="1" CornerRadius="6" Padding="10,4" Background="Transparent">
+                            <ContentPresenter/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <MultiTrigger>
+                                <MultiTrigger.Conditions><Condition Property="IsMouseOver" Value="True"/></MultiTrigger.Conditions>
+                                <Setter TargetName="bg" Property="Background" Value="{DynamicResource Pick}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource OnPick}"/>
+                            </MultiTrigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="bg" Property="Background" Value="{DynamicResource Pick}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource OnPick}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- The things around the list -->
+        <ControlTemplate x:Key="SimpleBoard" TargetType="ContentControl">
+            <Grid Margin="24">
+                <Border Background="{DynamicResource Board}" CornerRadius="16">
+                    <Border.Effect><DropShadowEffect BlurRadius="24" ShadowDepth="4" Direction="270" Opacity="0.5"/></Border.Effect>
+                </Border>
+                <Border BorderBrush="{DynamicResource Rim}" BorderThickness="1" CornerRadius="16" Padding="8,14,8,12">
+                    <ContentPresenter/>
+                </Border>
+            </Grid>
+        </ControlTemplate>
+        <ControlTemplate x:Key="SignBoard" TargetType="ContentControl">
+            <Grid Margin="24,8,24,24">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="54"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+                <Path Data="M 220,8 L 70,62 M 220,8 L 370,62" Stroke="#2A2E2F" StrokeThickness="3" StrokeStartLineCap="Round" Grid.RowSpan="2" Width="440" HorizontalAlignment="Center"/>
+                <Ellipse Width="14" Height="14" Fill="#2A2E2F" VerticalAlignment="Top" Margin="0,1,0,0"/>
+                <Border Grid.Row="1" Background="{DynamicResource Board}" CornerRadius="12">
+                    <Border.Effect><DropShadowEffect BlurRadius="24" ShadowDepth="4" Direction="270" Opacity="0.5"/></Border.Effect>
+                </Border>
+                <Border Grid.Row="1" Margin="5" BorderBrush="{DynamicResource Rim}" BorderThickness="3" CornerRadius="8" Padding="0,14,0,12">
+                    <ContentPresenter/>
+                </Border>
+            </Grid>
+        </ControlTemplate>
+        <ControlTemplate x:Key="DrawerBoard" TargetType="ContentControl">
+            <Grid Margin="24">
+                <Border Background="{DynamicResource Material}" CornerRadius="8">
+                    <Border.Effect><DropShadowEffect BlurRadius="24" ShadowDepth="4" Direction="270" Opacity="0.5"/></Border.Effect>
+                </Border>
+                <Border Margin="12,12,12,0" Background="{DynamicResource Board}" BorderBrush="{DynamicResource Rim}" BorderThickness="2,2,2,0" CornerRadius="3" Padding="16,14,16,0">
+                    <ContentPresenter/>
+                </Border>
+            </Grid>
+        </ControlTemplate>
+        <ControlTemplate x:Key="TapeBoard" TargetType="ContentControl">
+            <Grid Margin="24">
+                <Border Background="{DynamicResource Board}" CornerRadius="10">
+                    <Border.Effect><DropShadowEffect BlurRadius="24" ShadowDepth="4" Direction="270" Opacity="0.5"/></Border.Effect>
+                </Border>
+                <Border BorderBrush="{DynamicResource Rim}" BorderThickness="2" CornerRadius="10" Padding="0,14,0,14">
+                    <ContentPresenter/>
+                </Border>
+            </Grid>
+        </ControlTemplate>
+    </Window.Resources>
+
+    <ContentControl x:Name="Board" Focusable="False">
+        <StackPanel x:Name="Inside" Width="424">
+            <TextBlock x:Name="Heading" Text="Recently closed" FontFamily="{DynamicResource TitleFont}" FontWeight="{DynamicResource TitleWeight}" FontSize="17" Foreground="{DynamicResource Ink}" Margin="14,0,14,10"/>
+            <TextBlock x:Name="Empty" Text="Nothing to reopen yet" Foreground="{DynamicResource InkQuiet}" FontSize="14" Margin="14,16,14,24" HorizontalAlignment="Center"/>
+            <ContentControl x:Name="ReelsPlace" Focusable="False" Visibility="Collapsed" Margin="0,2,0,0"/>
+            <Path x:Name="Head" Data="M 0,0 L 14,0 L 7,8 Z" Fill="{DynamicResource Accent}" HorizontalAlignment="Center" Visibility="Collapsed" Margin="0,10,0,4"/>
+            <ListBox x:Name="Rows" Background="Transparent" BorderThickness="0" HorizontalContentAlignment="Stretch" FocusVisualStyle="{x:Null}" Padding="0"
+                     ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Hidden" ScrollViewer.CanContentScroll="False"
+                     AutomationProperties.Name="Recently closed">
+                <ListBox.Template>
+                    <ControlTemplate TargetType="ListBox">
+                        <ScrollViewer x:Name="Scroller" Focusable="False" CanContentScroll="False"
+                                      HorizontalScrollBarVisibility="{TemplateBinding ScrollViewer.HorizontalScrollBarVisibility}"
+                                      VerticalScrollBarVisibility="{TemplateBinding ScrollViewer.VerticalScrollBarVisibility}">
+                            <ItemsPresenter/>
+                        </ScrollViewer>
+                    </ControlTemplate>
+                </ListBox.Template>
+            </ListBox>
+            <StackPanel x:Name="Now" Visibility="Collapsed" Margin="24,14,24,0">
+                <TextBlock x:Name="NowName" FontFamily="{DynamicResource TitleFont}" FontSize="24" Foreground="{DynamicResource Ink}" TextAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                <TextBlock x:Name="NowDetail" FontSize="13" Foreground="{DynamicResource InkQuiet}" TextAlignment="Center" Margin="0,2,0,4"/>
             </StackPanel>
-        </Border>
-    </Grid>
+            <DockPanel x:Name="Foot" Margin="14,10,14,0" MinHeight="26">
+                <Button x:Name="TogetherButton" DockPanel.Dock="Right" Style="{StaticResource FootButton}" VerticalAlignment="Center" Visibility="Hidden"/>
+                <TextBlock x:Name="Hint" Text="Enter reopens  -  Delete forgets  -  Esc closes" FontSize="12" Foreground="{DynamicResource InkQuiet}" VerticalAlignment="Center"/>
+            </DockPanel>
+        </StackPanel>
+    </ContentControl>
 </Window>

@@ -35,6 +35,20 @@ public static class ItemText
         _ => null,
     };
 
+    /// <summary>Which of the four colors its card has in the drawer.</summary>
+    public static int Drawer(ClosedItem i) => i switch
+    {
+        { Folders.Count: > 0 } => 0,
+        { Document: not null } => 1,
+        { Kind: ClosedKind.Browser } => 3,
+        _ => 2,
+    };
+
+    /// <summary>After several things at once: how many are back, and what became of the others.</summary>
+    public static (string Heading, string? Detail) ReopenedTogether(int back, int all) =>
+        (back == 0 ? $"Couldn't reopen these {all}" : $"Reopened {back} {(back == 1 ? "window" : "windows")}",
+         back == all ? null : back == 0 ? "They are still on the list" : $"{all - back} of {all} couldn't be reopened");
+
     public static string Ago(TimeSpan t) => t switch
     {
         { TotalSeconds: < 60 } => "just now",
@@ -43,6 +57,9 @@ public static class ItemText
         { TotalDays: < 2 } => "yesterday",
         _ => $"{(int)t.TotalDays} days ago",
     };
+
+    /// <summary>The same on the counter of a tape: how far back it is. "-0:05" is five minutes, "-1 d" is a day.</summary>
+    public static string Counter(TimeSpan t) => t.TotalDays >= 1 ? $"-{(int)t.TotalDays} d" : t.TotalMinutes < 1 ? "0:00" : $"-{(int)t.TotalHours}:{t.Minutes:00}";
 
     private static string FileName(string document)
     {

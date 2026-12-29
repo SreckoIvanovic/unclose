@@ -8,7 +8,7 @@ public partial class WelcomeWindow : Window
     public WelcomeWindow(string shortcut, bool cameBack, Action<bool>? setAutoStart = null)
     {
         InitializeComponent();
-        SourceInitialized += (_, _) => DarkTitleBar.Apply(this);
+        Skin.TitleBar(this);
         if (!cameBack)
         {
             Heading.Text = $"Close this window, then press {shortcut}.";
