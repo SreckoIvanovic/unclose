@@ -95,7 +95,8 @@ programs are never remembered.
 - Unsaved text can't be brought back, only what was on disk.
 - A private browser window looks like any other from outside, so after closing one the browser reopens its last normal window.
 - Programs that ran as administrator come back as administrator, so Windows asks for permission again. It doesn't let other programs move
-  their windows, so they open wherever they like.
+  their windows, so they open wherever they like. Chrome, Edge and Brave are the exception: they give those rights up as soon as they
+  start, so there is nothing to bring back.
 - File Explorer has tabs since Windows 11 22H2. Before that, every folder has a window of its own, and that comes back.
 
 ## How it works

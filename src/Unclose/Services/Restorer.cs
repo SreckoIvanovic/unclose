@@ -14,8 +14,8 @@ public sealed record RestoreResult(RestoreOutcome Outcome, IntPtr Window = defau
 
 /// <summary>Opens closed things again and puts them where they were. Works on its own thread.</summary>
 /// <param name="beforeKeys">Called before Ctrl+Shift+T is sent to a browser, so that our own shortcut does not catch it.</param>
-/// <param name="ignore">Called with a window that is only opened for a moment and should not be remembered.</param>
-public sealed class Restorer(Action beforeKeys, Action<IntPtr> ignore) : IDisposable
+/// <param name="ignore">Called with a window that is only opened for a moment and should not be remembered, and with false if it stays after all.</param>
+public sealed class Restorer(Action beforeKeys, Action<IntPtr, bool> ignore) : IDisposable
 {
     private readonly StaThread _thread = new("Restorer");
     // Things of the same program come back one after another, so that each finds its own window
@@ -231,12 +231,16 @@ public sealed class Restorer(Action beforeKeys, Action<IntPtr> ignore) : IDispos
     // ---- Browsers ----
 
     /// <summary>
-    /// The page of the stand-in, see below. It leaves as soon as another window comes to the front. A page that closes itself
+    /// The page of the stand-in, see below. It leaves as soon as another window or page comes to the front. A page that closes itself
     /// is not put on the browser's own list of closed windows, while a window that is closed from outside is.
     /// </summary>
-    private const string StandInTitle = "Unclose", StandIn = "data:text/html,<title>" + StandInTitle + "</title><meta name=color-scheme content='light dark'>"
+    private const string StandInTitle = "Unclose: one moment", StandIn = "data:text/html,<title>" + StandInTitle + "</title><meta name=color-scheme content='light dark'>"
         + "<body style='font:16px Segoe UI,sans-serif;display:grid;place-items:center;height:90vh'>One moment..."
-        + "<script>resizeTo(420,220);onblur=close;setTimeout(close,15000)</script>";
+        + "<script>resizeTo(420,220);onblur=close;document.onvisibilitychange=()=>close();setTimeout(close,15000)</script>";
+
+    // "Show as tab" of Chromium, which moves the page of a small window into a normal one. The number is Chromium's own and undocumented.
+    // If it stops working, the page stays in the small window.
+    private const int ShowAsTab = 34029;
 
     /// <summary>
     /// A browser knows best what was in its window, so it is asked to bring it back itself, with its own Ctrl+Shift+T.
@@ -261,15 +265,26 @@ public sealed class Restorer(Action beforeKeys, Action<IntPtr> ignore) : IDispos
             var standIn = await Wait(() => Mine().Cast<IntPtr?>().FirstOrDefault(h => Win32.Title(h!.Value) == StandInTitle), 15000) ?? IntPtr.Zero;
             if (standIn != IntPtr.Zero)
             {
-                ignore(standIn);
+                ignore(standIn, true);
                 // A browser that has only just started doesn't know its own list yet, and then the keys do nothing
                 for (int i = 0; i < 3 && Win32.IsWindow(standIn); i++)
                 {
                     await Task.Delay(500);
                     await AskBrowser(standIn);
-                    if (await Wait(() => Mine().Cast<IntPtr?>().FirstOrDefault(h => h != standIn), 2500) is not { } asked) continue;
+                    IntPtr? Another() => Mine().Cast<IntPtr?>().FirstOrDefault(h => h != standIn);
+                    // What was closed last can be a single tab, and that one opens in the window it was asked from: the stand-in
+                    bool Landed() => Win32.IsWindow(standIn) && Win32.Title(standIn) is { Length: > 0 } title && title != StandInTitle;
+                    var asked = await Wait(() => Another() ?? (Landed() ? standIn : null), 2500);
+                    if (asked == null) continue;
                     if (i > 0) Log.Write($"The browser had to be asked {i + 1} times");
-                    return new RestoreResult(RestoreOutcome.Done, asked);
+                    if (asked == standIn)
+                    {
+                        Win32.PostMessage(standIn, Win32.WM_SYSCOMMAND, ShowAsTab, IntPtr.Zero);
+                        asked = await Wait(Another, 3000);
+                        Log.Write(asked != null ? "A tab came back, and moved into a window of its own" : "A tab came back, and stayed in the small window");
+                        if (asked == null) ignore(standIn, false);
+                    }
+                    return new RestoreResult(RestoreOutcome.Done, asked ?? standIn);
                 }
             }
             // It has nothing on its list, for example because it forgets everything when it closes. So at least the browser comes back.
@@ -279,7 +294,7 @@ public sealed class Restorer(Action beforeKeys, Action<IntPtr> ignore) : IDispos
         {
             bool restores = ProgramRules.IsChromium(item.ExePath) && !IsRunning(item.ExePath!, data);
             Explorer.Launch(item.ExePath!, (arguments + (restores ? " --restore-last-session" : "")).Trim(), "");
-            var opened = await Wait(() => Mine().Cast<IntPtr?>().FirstOrDefault(), 20000) ?? IntPtr.Zero;
+            var opened = await Wait(() => Mine().Cast<IntPtr?>().FirstOrDefault(h => Win32.Title(h!.Value) != StandInTitle), 20000) ?? IntPtr.Zero;
             if (opened == IntPtr.Zero) return new RestoreResult(RestoreOutcome.Failed);
             if (!restores) { await Task.Delay(700); await AskBrowser(opened); }
             else if (item.Place != null) await PutBack(opened, item.Place, () => NewWindow(item, []));

@@ -110,9 +110,9 @@ public sealed class WindowWatcher : IDisposable
     }));
 
     /// <summary>A window that Unclose opened for its own use. Nobody wants that one back.</summary>
-    public void Ignore(IntPtr window) => _thread.Post(() => Guarded(() =>
+    public void Ignore(IntPtr window, bool ignored) => _thread.Post(() => Guarded(() =>
     {
-        if ((_windows.TryGetValue(window, out var known) ? known : Follow(window, DateTime.UtcNow, "opened")) is { } w) w.Ignored = true;
+        if ((_windows.TryGetValue(window, out var known) ? known : Follow(window, DateTime.UtcNow, "opened")) is { } w) w.Ignored = ignored;
     }));
 
     public void Dispose()

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.1
+
+- When the last thing closed in Chrome, Edge or Brave was a single tab, it came back in a small window without an address bar. It now
+  comes back in a normal window.
+
 ## 1.0.0
 
 The first version.

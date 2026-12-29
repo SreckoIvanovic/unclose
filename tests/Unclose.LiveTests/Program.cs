@@ -757,12 +757,17 @@ static class Program
     static async Task Browser(string name, string path)
     {
         if (InPrograms(path) is not { } chrome) { Console.WriteLine($"   skipped: {name} is not installed"); return; }
-        string profile = Path.Combine(Work, name + "-profile");
-        if (Directory.Exists(profile)) Directory.Delete(profile, true);
-        Directory.CreateDirectory(profile);
+        string profile = NewProfile(name + "-profile");
         // A profile that has seen the welcome screen, and the news of this version
-        File.WriteAllText(Path.Combine(profile, "First Run"), "");
-        File.WriteAllText(Path.Combine(profile, "Local State"), $$$"""{"browser":{"last_whats_new_version":{{{FileVersionInfo.GetVersionInfo(chrome).FileMajorPart}}}}}""");
+        string NewProfile(string folder)
+        {
+            folder = Path.Combine(Work, folder);
+            if (Directory.Exists(folder)) Directory.Delete(folder, true);
+            Directory.CreateDirectory(folder);
+            File.WriteAllText(Path.Combine(folder, "First Run"), "");
+            File.WriteAllText(Path.Combine(folder, "Local State"), $$$"""{"browser":{"last_whats_new_version":{{{FileVersionInfo.GetVersionInfo(chrome).FileMajorPart}}}}}""");
+            return folder;
+        }
         // The welcome screen of Edge only listens to the switch that companies use
         if (OnGitHub && name == "msedge") Microsoft.Win32.Registry.SetValue(@"HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Edge", "HideFirstRunExperience", 1);
         string page1 = Path.Combine(Work, "one.html"), page2 = Path.Combine(Work, "two.html");
@@ -823,8 +828,36 @@ static class Program
         Check("the second press the other one", await Until(() => Mine().Order().SequenceEqual(["Unclose test one", "Unclose test two"]), 8000), string.Join(", ", Mine()));
         await Task.Delay(1500);
         Check("and what Unclose used for that is on no list", Mine().Count == 2 && LogHas("opened by Unclose for a moment"), $"{Mine().Count} windows");
-        for (int i = 0; i < 5 && FindWindow(h => ProgramRules.DataFolder(WindowReader.CommandLineOf(Win32.ProcessOf(h))) == profile && Win32.ClassName(h) == "Chrome_WidgetWin_1") is var w && w != 0; i++)
-        { CloseWindow(w); await Task.Delay(800); }
+        await CloseAll();
+
+        // The last thing closed can also be a tab: here its window stayed open with only an empty page, and browsers forget those.
+        // The browser opens such a tab in the window it was asked from, which is the small one that Unclose uses.
+        // A new profile, because Brave would open the last session here.
+        profile = NewProfile(name + "-profile-tab");
+        Open(page1);
+        await Until(() => Mine().Contains("Unclose test one"), 60000);
+        await Task.Delay(2500);
+        var window = Find("Unclose test one");
+        // The browser's own commands, so no keys go astray: a new tab, back to the first one, close it
+        foreach (int command in new[] { 34014, 34018, 34015 }) { Win32.PostMessage(window, Win32.WM_SYSCOMMAND, command, 0); await Task.Delay(1000); }
+        Check("a tab is closed, and an empty page is left", await Until(() => Mine() is [var left] && !left.StartsWith("Unclose test")), string.Join(", ", Mine()));
+        await Task.Delay(1500);
+        await CloseAll();
+        await Task.Delay(3000);
+        Press();
+        Check("a tab comes back in a real window", await Until(() => Win32.Title(Find("Unclose test one")).Contains(" - "), 15000) && Mine().Count == 1,
+            $"{Mine().Count} windows, " + (Find("Unclose test one") is var small && small != 0 ? Placement.Read(small)?.Bounds.ToString() : "none with that page"));
+        Look(name + "-tab");
+        await Task.Delay(1500);
+        before = Count();
+        await CloseAll();
+        Check("and Unclose remembers that window", await Until(() => Count() == before + 1), $"{Count() - before}");
+
+        async Task CloseAll()
+        {
+            for (int i = 0; i < 5 && FindWindow(h => ProgramRules.DataFolder(WindowReader.CommandLineOf(Win32.ProcessOf(h))) == profile && Win32.ClassName(h) == "Chrome_WidgetWin_1") is var w && w != 0; i++)
+            { CloseWindow(w); await Task.Delay(800); }
+        }
     }
 
     /// <summary>
