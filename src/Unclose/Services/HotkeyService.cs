@@ -7,6 +7,31 @@ using Unclose.Native;
 namespace Unclose.Services;
 
 /// <summary>
+/// Which window is in front, after it changed. For a moment, and on a busy computer for longer, Windows still names the window
+/// from before, or none at all. One question would sometimes get the wrong answer for good, so it is asked for three seconds.
+/// </summary>
+internal sealed class FrontWatch(Func<IntPtr> ask, Action<IntPtr> tell)
+{
+    internal const int Times = 20;
+    private int _asked;
+
+    public void Changed(IntPtr window)
+    {
+        _asked = 0;
+        if (window != IntPtr.Zero) tell(window);
+    }
+
+    /// <returns>Whether to ask again.</returns>
+    public bool Ask()
+    {
+        bool again = ++_asked < Times;
+        var window = ask();
+        if (window != IntPtr.Zero || !again) tell(window); // nobody in front says nothing, unless it stays so
+        return again;
+    }
+}
+
+/// <summary>
 /// The global shortcut. Windows gives such a shortcut to one program and takes it from all others, so it is held only while
 /// the program in front has no Ctrl+Shift+T of its own. Use it from the UI thread.
 /// </summary>
@@ -20,12 +45,12 @@ public sealed class HotkeyService : IDisposable
     private readonly DispatcherTimer _release, _grace, _settled;
     private readonly Win32.WinEventProc _foregroundChanged;
     private readonly IntPtr _hook;
+    private readonly FrontWatch _front;
     private Shortcut? _shortcut;
     private IReadOnlyList<string> _ownShortcut = [];
     private DateTime _pressedAt, _keepUntil;
     private IntPtr _keepOver;
     private bool _held, _toldTaken, _suspended;
-    private int _nobody;
 
     public event Action? Pressed;
     public event Action? LongPressed;
@@ -40,18 +65,11 @@ public sealed class HotkeyService : IDisposable
         _release.Tick += (_, _) => WatchKey();
         _grace = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
         _grace.Tick += (_, _) => { if (DateTime.UtcNow > _keepUntil || MovedOn()) EndGrace(); };
-        // The event comes a moment before GetForegroundWindow agrees with it, so the event's own window is used,
-        // and shortly after that Windows is asked as well.
+        // The event comes before GetForegroundWindow agrees with it, so the event's own window is used, and after that Windows is asked as well.
+        _front = new FrontWatch(Win32.GetForegroundWindow, Update);
         _settled = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) };
-        // While the front goes from one window to another, there may be nobody in it. That says nothing, so Windows is asked again.
-        _settled.Tick += (_, _) =>
-        {
-            var front = Win32.GetForegroundWindow();
-            if (front == IntPtr.Zero && ++_nobody < 20) return;
-            _settled.Stop();
-            Update(front);
-        };
-        _foregroundChanged = (_, _, window, _, _, _, _) => _dispatcher.BeginInvoke(() => { if (window != IntPtr.Zero) Update(window); _nobody = 0; _settled.Stop(); _settled.Start(); });
+        _settled.Tick += (_, _) => { if (!_front.Ask()) _settled.Stop(); };
+        _foregroundChanged = (_, _, window, _, _, _, _) => _dispatcher.BeginInvoke(() => { _front.Changed(window); _settled.Stop(); _settled.Start(); });
         _hook = Win32.SetWinEventHook(Win32.EVENT_SYSTEM_FOREGROUND, Win32.EVENT_SYSTEM_FOREGROUND, IntPtr.Zero, _foregroundChanged, 0, 0, Win32.WINEVENT_OUTOFCONTEXT);
     }
 
@@ -109,6 +127,7 @@ public sealed class HotkeyService : IDisposable
     public void LeaveToFront()
     {
         _grace.Stop();
+        _settled.Stop();
         _keepUntil = default;
         Release();
     }

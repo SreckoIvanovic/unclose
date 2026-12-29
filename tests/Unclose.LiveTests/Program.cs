@@ -428,7 +428,7 @@ static class Program
         Check("Word is closed", Word() == 0);
     }
 
-    private static readonly Color Plain = Color.FromArgb(180, 90, 170); // no theme has anything like it
+    private static readonly Color Plain = Color.FromArgb(70, 20, 90); // like no theme, and so dark that the shadow of a window hardly shows
 
     /// <summary>Covers the whole screen, so that pictures show only our own windows.</summary>
     static Form Backdrop()
@@ -649,7 +649,10 @@ static class Program
         AutomationElement.FromHandle(map).SetFocus();
         await Task.Delay(1000);
         bool front = Win32.GetForegroundWindow() == map;
-        Check("the shortcut is left to a program with its own", front && !IsHeld(), front ? null : "the window did not come to the front");
+        bool left = front && !IsHeld();
+        var late = Stopwatch.StartNew();
+        if (front && !left) await Until(() => !IsHeld(), 10000);
+        Check("the shortcut is left to a program with its own", left, left ? null : front ? $"{(IsHeld() ? "still held" : "held")} after another {late.ElapsedMilliseconds} ms, {InFront()} in front" : "the window did not come to the front");
         // Back and forth, as fast as somebody with Alt+Tab
         var other = await OpenSample("normal", "Unclose sample");
         int right = 0;
