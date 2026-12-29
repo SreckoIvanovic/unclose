@@ -31,7 +31,15 @@ single file of about 170 MB with everything in it, so nothing else has to be ins
 The app is not code-signed, so Windows may say *"Windows protected your PC"*. Click **More info**, then **Run anyway**. The file was built
 by GitHub from the code in this repository, and `gh attestation verify Unclose.exe -R SreckoIvanovic/unclose` checks that.
 
-The app never goes online, so it doesn't look for updates either. To get a new version, quit the app and replace the file.
+Or install it with [Scoop](https://scoop.sh):
+
+```powershell
+scoop bucket add sreckoivanovic https://github.com/SreckoIvanovic/scoop-bucket
+scoop install unclose
+```
+
+The app never goes online, so it doesn't look for updates either. To get a new version, quit the app and replace the file, or run
+`scoop update unclose`. The Microsoft Store will do that by itself: Unclose is on its way there, and to winget.
 
 ## Features
 
