@@ -107,6 +107,9 @@ internal static class Win32
         SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<INPUT>());
     }
 
+    /// <summary>Moves the mouse by nothing at all.</summary>
+    public static void NudgeMouse() => SendInput(1, [new INPUT { type = 0 }], Marshal.SizeOf<INPUT>());
+
     // ---- Processes ----
     public const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
     [DllImport("kernel32.dll")] public static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);

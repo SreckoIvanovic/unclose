@@ -127,7 +127,6 @@ public sealed class Restorer(Action beforeKeys, Action<IntPtr> ignore) : IDispos
         string arguments = item.Document != null ? CommandLine.Quote(item.Document) : item.Arguments ?? "";
         if (item.AsAdministrator)
         {
-            Win32.AllowSetForegroundWindow(Win32.ASFW_ANY); // or the question from Windows stays behind the other windows
             Explorer.Launch(item.AppId != null ? @"shell:AppsFolder\" + item.AppId : item.ExePath!, arguments, Path.GetDirectoryName(item.ExePath) ?? "", asAdministrator: true);
             if (!await Allowed(item, running)) return new RestoreResult(RestoreOutcome.Failed);
         }
@@ -322,6 +321,10 @@ public sealed class Restorer(Action beforeKeys, Action<IntPtr> ignore) : IDispos
     private static void BringForward(IntPtr window)
     {
         if (Win32.IsIconic(window)) Win32.ShowWindow(window, Win32.SW_RESTORE);
+        if (Win32.SetForegroundWindow(window) && Win32.GetForegroundWindow() == window) return;
+        // Only the program that got the last key or click may choose which window is in front. Since the shortcut was pressed, that has
+        // often become another one, for example the program that was started. A movement of the mouse by nothing counts as well.
+        Win32.NudgeMouse();
         Win32.SetForegroundWindow(window);
     }
 

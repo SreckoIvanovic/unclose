@@ -28,6 +28,10 @@ public sealed class ExplorerSource
     /// <remarks>A program started directly by a Store app would share that app's private copy of AppData.</remarks>
     public void Launch(string file, string arguments, string folder, bool asAdministrator = false)
     {
+        // Only the program that got the last key or click may bring a window to the front. Without passing that on, the new window, or the
+        // question from Windows, opens behind the others. A browser even believes that nobody can see such a window and ignores its keys.
+        Win32.NudgeMouse();
+        Win32.AllowSetForegroundWindow(Win32.ASFW_ANY);
         object empty = 0, empty2 = 0;
         dynamic desktop = _shell.Windows().FindWindowSW(ref empty, ref empty2, 8, out int _, 1); // SWC_DESKTOP, SWFO_NEEDDISPATCH
         desktop.Document.Application.ShellExecute(file, arguments, folder, asAdministrator ? "runas" : "open", Win32.SW_SHOWNORMAL);

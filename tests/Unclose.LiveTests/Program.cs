@@ -90,6 +90,7 @@ static class Program
                     "administrator" => Administrator(),
                     "console" => ConsoleProgram(),
                     "browser" => Browser("chrome", @"Google\Chrome\Application\chrome.exe"),
+                    "brave" => Browser("brave", @"BraveSoftware\Brave-Browser\Application\brave.exe"),
                     "edge" => Browser("msedge", @"Microsoft\Edge\Application\msedge.exe"),
                     "firefox" => Firefox(),
                     "screens" => Screens(),
@@ -781,7 +782,7 @@ static class Program
         IntPtr Find(string title) => FindWindow(h => Win32.Title(h).StartsWith(title) && ProgramRules.DataFolder(WindowReader.CommandLineOf(Win32.ProcessOf(h))) == profile);
 
         Open(page1);
-        await Until(() => Mine().Contains("Unclose test one"), 20000);
+        await Until(() => Mine().Contains("Unclose test one"), 60000); // the first start on a new computer takes a while
         Open("--new-window", page2);
         Check("two windows of the test profile are open", await Until(() => Mine().Count == 2, 10000), string.Join(", ", Mine()));
         await Task.Delay(2500);
