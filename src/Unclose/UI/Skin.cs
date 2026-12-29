@@ -22,6 +22,10 @@ internal static class Skin
     public static bool HighContrast => PretendContrast ?? SystemParameters.HighContrast;
     internal static bool? PretendContrast { get; set; } // for tests
 
+    /// <summary>The screen without the taskbar.</summary>
+    public static Size Room => PretendRoom ?? SystemParameters.WorkArea.Size;
+    internal static Size? PretendRoom { get; set; } // for tests
+
     public static event Action? Changed;
 
     public static void Use(Theme theme)
@@ -78,8 +82,7 @@ internal static class Skin
     /// <returns>How much larger it is now.</returns>
     public static double Scale(FrameworkElement content, double width = 0, double height = 0)
     {
-        var room = SystemParameters.WorkArea;
-        double scale = Math.Max(1, Math.Min(TextScale, Math.Min(width > 0 ? room.Width / width : TextScale, height > 0 ? room.Height / height : TextScale)));
+        double scale = Math.Max(1, Math.Min(TextScale, Math.Min(width > 0 ? Room.Width / width : TextScale, height > 0 ? Room.Height / height : TextScale)));
         content.LayoutTransform = scale == 1 ? Transform.Identity : new ScaleTransform(scale, scale);
         return scale;
     }

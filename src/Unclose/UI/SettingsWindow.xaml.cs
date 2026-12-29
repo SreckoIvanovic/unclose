@@ -49,7 +49,7 @@ public partial class SettingsWindow : Window
         Skin.Changed += ShowTheme;
         Closed += (_, _) => Skin.Changed -= ShowTheme;
         Skin.Scale(All);
-        (MaxHeight, MaxWidth) = (SystemParameters.WorkArea.Height, SystemParameters.WorkArea.Width);
+        (MaxHeight, MaxWidth) = (Skin.Room.Height, Skin.Room.Width);
 
         KeepSwitch.IsChecked = settings.KeepAfterRestart;
         CardSwitch.IsChecked = settings.ShowCard;

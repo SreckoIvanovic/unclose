@@ -124,13 +124,14 @@ public class LookTests
     {
         (Skin.TextScale, Skin.PretendContrast) = (textScale, contrast);
         try { check(); }
-        finally { (Skin.TextScale, Skin.PretendContrast) = (1, null); Skin.Use(Themes.Enamel); }
+        finally { (Skin.TextScale, Skin.PretendContrast, Skin.PretendRoom) = (1, null, null); Skin.Use(Themes.Enamel); }
     });
 
     [Theory, MemberData(nameof(Names))]
     public void The_largest_text_still_fits_on_the_screen(string theme) => With(2.25, false, () =>
     {
-        var room = SystemParameters.WorkArea;
+        var room = new Size(1024, 720); // about the smallest screen that Windows 11 still runs on
+        Skin.PretendRoom = room;
         var many = Enumerable.Range(0, 10).Select(i => Items[i % Items.Length] with { Id = Guid.NewGuid() }).ToList();
         var list = DrawInside(List(theme, many), Desk, scale: 1);
         Ui.Keep(list, $"large-list-{theme}");
