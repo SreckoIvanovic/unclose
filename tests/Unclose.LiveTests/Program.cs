@@ -99,6 +99,7 @@ static class Program
                     "together" => Together(),
                     "start" => StartWithWindows(),
                     "popular" => Popular(),
+                    "taskbar" => Taskbar(),
                     "word" => Office("Word.Application", "WINWORD", ".docx", "OpusApp"),
                     "excel" => Office("Excel.Application", "EXCEL", ".xlsx", "XLMAIN"),
                     "powerpoint" => Office("PowerPoint.Application", "POWERPNT", ".pptx", "PPTFrameClass"),
@@ -295,6 +296,65 @@ static class Program
         CloseWindow(other);
         await Until(() => Count() == before + 1);
         KillSamples();
+    }
+
+    /// <summary>A program that hides next to the clock, closed from its menu on the taskbar while another window is in front. With the real mouse.</summary>
+    static async Task Taskbar()
+    {
+        var home = Cursor.Position;
+        var front = await OpenProgram("charmap.exe", "charmap");
+        var w = await OpenSample("tray", "Unclose sample tray");
+        Win32.SetForegroundWindow(front);
+        await Task.Delay(3000);
+        int before = Count();
+        var close = await CloseOnTaskbar();
+        Check("its menu on the taskbar has Close window", close != null);
+        if (close is { } at)
+        {
+            await Glide(at);
+            mouse_event(2, 0, 0, 0, 0); mouse_event(4, 0, 0, 0, 0);
+            bool hidden = await Until(() => !Win32.IsWindowVisible(w));
+            Check("it is on the list", hidden && await Until(() => Count() == before + 1, 3000), $"hidden: {hidden}");
+        }
+        KillSamples();
+        await Glide(home);
+        CloseWindow(front);
+        await Until(() => WindowOf("charmap") == 0);
+    }
+
+    /// <summary>Moves the mouse like a hand does. A jump doesn't always count as pointing at something.</summary>
+    static async Task Glide(Point to)
+    {
+        var from = Cursor.Position;
+        for (int i = 1; i <= 12; i++)
+        {
+            Cursor.Position = new Point(from.X + (to.X - from.X) * i / 12, from.Y + (to.Y - from.Y) * i / 12);
+            mouse_event(1, i % 2 == 0 ? 1 : -1, 0, 0, 0);
+            await Task.Delay(15);
+        }
+        await Task.Delay(300);
+    }
+
+    static async Task<Point?> CloseOnTaskbar()
+    {
+        static Point Middle(AutomationElement e) { var r = e.Current.BoundingRectangle; return new((int)(r.Left + r.Width / 2), (int)(r.Top + r.Height / 2)); }
+        // Named after the window or after the program, depending on whether the taskbar combines its buttons
+        var button = AutomationElement.FromHandle(FindWindow(h => Win32.ClassName(h) == "Shell_TrayWnd")).FindAll(TreeScope.Descendants, Condition.TrueCondition)
+            .Cast<AutomationElement>().FirstOrDefault(b => b.Current.Name.StartsWith("Unclose sample tray") || b.Current.Name.StartsWith("Unclose.LiveTests"));
+        if (button == null) return null;
+        var at = Middle(button);
+        await Glide(at);
+        mouse_event(8, 0, 0, 0, 0); mouse_event(16, 0, 0, 0, 0);
+        AutomationElement? close = null;
+        await Until(() =>
+        {
+            var menu = Win32.GetAncestor(WindowFromPoint(new Win32.POINT { X = at.X, Y = at.Y - 100 }), 2);
+            if (Win32.ClassName(menu) != "Windows.UI.Core.CoreWindow") return false;
+            close = AutomationElement.FromHandle(menu).FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.NameProperty, "Close window"));
+            return close != null;
+        }, 5000);
+        await Task.Delay(500); // it slides in
+        return close == null ? null : Middle(close);
     }
 
     static async Task Store()
@@ -1040,6 +1100,10 @@ static class Program
         Console.WriteLine($"   {Who(w)}: \"{title}\", {place}, {Real().Except(old).Count()} windows");
         Look(name + " 1 open");
 
+        // Close it as people do, in front. Some open a page in the browser that covers them.
+        Win32.SetForegroundWindow(w);
+        await Until(() => Win32.GetForegroundWindow() == w, 3000);
+        await Task.Delay(1500);
         before = Count();
         CloseWindow(w);
         if (!await Until(() => !Win32.IsWindowVisible(w), 10000)) { Look(name + " did not close"); Check("it closed", false); return; }
