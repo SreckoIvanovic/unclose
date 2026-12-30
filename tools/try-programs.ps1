@@ -4,7 +4,7 @@ param([Parameter(Mandatory)][string]$Exe, [Parameter(Mandatory)][string]$Group, 
 if (-not $env:CI) { throw 'This is for the computers that GitHub tests on: it installs programs and closes them all.' }
 $ErrorActionPreference = 'Stop'
 
-# name | Chocolatey package | where it is, or else its name in the Start menu | file to open with it
+# name | Chocolatey package | where it is, or else its name in the Start menu | file to open with it | title of the main window, if questions come first
 $programs = @{
     Tools = @'
 Notepad++ | notepadplusplus | C:\Program Files\Notepad++\notepad++.exe | note.txt
@@ -22,12 +22,12 @@ KeePassXC | keepassxc | C:\Program Files\KeePassXC\KeePassXC.exe |
 VLC | vlc | C:\Program Files\VideoLAN\VLC\vlc.exe | sound.wav
 MPC-HC | mpc-hc-clsid2 | C:\Program Files\MPC-HC\mpc-hc64.exe | sound.wav
 Audacity | audacity | C:\Program Files\Audacity\Audacity.exe | sound.wav
-foobar2000 | foobar2000 | C:\Program Files\foobar2000\foobar2000.exe |
+foobar2000 | foobar2000 | C:\Program Files\foobar2000\foobar2000.exe | | foobar2000 v
 OBS Studio | obs-studio.install | C:\Program Files\obs-studio\bin\64bit\obs64.exe |
-HandBrake | handbrake.install | C:\Program Files\HandBrake\HandBrake.exe |
+HandBrake | handbrake.install | C:\Program Files\HandBrake\HandBrake.exe | | ^HandBrake
 '@
     Pictures = @'
-GIMP | gimp | C:\Program Files\GIMP*\bin\gimp-?.exe | picture.png
+GIMP | gimp | C:\Program Files\GIMP*\bin\gimp-?.exe | picture.png | GIMP$
 Inkscape | inkscape | C:\Program Files\Inkscape\bin\inkscape.exe | drawing.svg
 Krita | krita | C:\Program Files\Krita (x64)\bin\krita.exe | picture.png
 Paint.NET | paint.net | C:\Program Files\paint.net\paintdotnet.exe | picture.png
@@ -36,20 +36,20 @@ IrfanView | irfanview | C:\Program Files\IrfanView\i_view64.exe | picture.png
     Documents = @'
 LibreOffice Writer | libreoffice-fresh | C:\Program Files\LibreOffice\program\swriter.exe | letter.rtf
 SumatraPDF | sumatrapdf.install | C:\Program Files\SumatraPDF\SumatraPDF.exe | paper.pdf
-Adobe Reader | adobereader | C:\Program Files*\Adobe\Acrobat*\*\Acro*32.exe | paper.pdf
+Adobe Reader | adobereader | C:\Program Files*\Adobe\Acrobat*\Acrobat\Acrobat.exe | paper.pdf
 Thunderbird | thunderbird | C:\Program Files\Mozilla Thunderbird\thunderbird.exe |
 Obsidian | obsidian | %LOCALAPPDATA%\Programs\Obsidian\Obsidian.exe |
-calibre | calibre | C:\Program Files\Calibre2\calibre.exe |
+calibre | calibre | C:\Program Files\Calibre2\calibre.exe | | Library
 Zotero | zotero | C:\Program Files*\Zotero\zotero.exe |
 '@
     Talking = @'
 Telegram | telegram.install | %APPDATA%\Telegram Desktop\Telegram.exe |
 Discord | discord | %LOCALAPPDATA%\Discord\app-*\Discord.exe |
 Signal | signal | %LOCALAPPDATA%\Programs\signal-desktop\Signal.exe |
-Slack | slack | %LOCALAPPDATA%\slack\slack.exe |
+Slack | slack | %LOCALAPPDATA%\slack\slack.exe | |
 Zoom | zoom | C:\Program Files*\Zoom\bin\Zoom.exe |
-qBittorrent | qbittorrent | C:\Program Files\qBittorrent\qbittorrent.exe |
-Steam | steam-client | C:\Program Files (x86)\Steam\steam.exe |
+qBittorrent | qbittorrent | C:\Program Files\qBittorrent\qbittorrent.exe | | ^qBittorrent
+Steam | steam-client | C:\Program Files (x86)\Steam\steam.exe | | Sign in
 Bitwarden | bitwarden | C:\Program Files\Bitwarden\Bitwarden.exe |
 GitHub Desktop | github-desktop | %LOCALAPPDATA%\GitHubDesktop\GitHubDesktop.exe |
 Postman | postman | %LOCALAPPDATA%\Postman\Postman.exe |
@@ -85,22 +85,28 @@ function Find-Program([string]$name, [string]$path) {
         $link = Get-ChildItem $menu -Recurse -Filter "$name*.lnk" -ErrorAction SilentlyContinue | Select-Object -First 1
         if ($link) { return $shell.CreateShortcut($link.FullName).TargetPath }
     }
+    $app = Get-StartApps | Where-Object { $_.Name -eq $name -and $_.AppID -match '!' } | Select-Object -First 1
+    if ($app) { return "shell:AppsFolder\$($app.AppID)" }
 }
 
 $list = @(); $missing = @()
+$before = Get-Date # some are started by their installer
 foreach ($line in $programs[$Group] -split "`r?`n") {
-    $name, $package, $path, $file = $line -split '\|' | ForEach-Object Trim
+    $name, $package, $path, $file, $title = $line -split '\|' | ForEach-Object Trim
     Write-Host "Installing $name"
     $out = choco install $package -y --no-progress --limit-output --execution-timeout 420 2>&1
     $program = Find-Program $name $path
     if (-not $program) { $missing += $name; $out | Select-Object -Last 12 | Out-Host; continue }
-    $list += "$name`t$program`t$(if ($file) { "$files\$file" })"
+    $list += "$name`t$program`t$(if ($file) { "$files\$file" })`t$title"
 }
 
 # The first start asks about licenses and settings. That is not what is tried here, so everybody gets one start beforehand.
-$before = Get-Date
-foreach ($line in $list) { try { Start-Process ($line -split "`t")[1] -WorkingDirectory (Split-Path ($line -split "`t")[1]) } catch { Write-Host $_ } ; Start-Sleep 3 }
-Start-Sleep 30
+foreach ($line in $list) {
+    $program = ($line -split "`t")[1]
+    try { if ($program -like 'shell:*') { explorer.exe $program } else { Start-Process $program -WorkingDirectory (Split-Path $program) } } catch { Write-Host $_ }
+    Start-Sleep 3
+}
+Start-Sleep $(if ($Group -eq 'Talking') { 100 } else { 30 }) # Steam first fetches the rest of itself
 Get-Process | Where-Object { $_.StartTime -gt $before -and $_.Path -and $_.Path -notlike "$env:windir\*" } | Stop-Process -Force -ErrorAction SilentlyContinue
 Start-Sleep 3
 

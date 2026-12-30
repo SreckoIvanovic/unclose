@@ -966,7 +966,7 @@ static class Program
             await Settled();
             var since = DateTime.Now;
             int failed = _failed;
-            try { await Popular(parts[0], parts[1], parts[2]); }
+            try { await Popular(parts[0], parts[1], parts[2], parts[3]); }
             catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { Check(parts[0], false, ex.Message); }
             Console.WriteLine($"RESULT\t{parts[0]}\t{(_failed == failed ? "good" : "BAD")}");
             await Task.Delay(500);
@@ -975,15 +975,17 @@ static class Program
         }
     }
 
-    static async Task Popular(string name, string exe, string file)
+    static async Task Popular(string name, string exe, string file, string mainTitle)
     {
         Console.WriteLine($"-- {name}{(file == "" ? "" : " with " + Path.GetFileName(file))}");
         List<IntPtr> Real()
         {
             var found = new List<IntPtr>();
-            Win32.EnumWindows((h, _) => { if (WindowFilter.WhyNot(WindowReader.Facts(h)) == null && !IsOurs(h)) found.Add(h); return true; }, 0);
+            Win32.EnumWindows((h, _) => { if (WindowFilter.WhyNot(WindowReader.Facts(h)) == null && !IsOurs(h) && !IsBrowser(h)) found.Add(h); return true; }, 0);
             return found;
         }
+        // Some open a page in the browser to sign in
+        static bool IsBrowser(IntPtr h) => ProgramRules.IsBrowser(WindowReader.Program(h, "", withName: false).ExePath);
         var old = Real();
         long Size(IntPtr h) => Win32.GetWindowRect(h, out var r) ? (long)(r.Right - r.Left) * (r.Bottom - r.Top) : 0;
         IntPtr Biggest() => Real().Except(old).OrderByDescending(Size).FirstOrDefault();
@@ -1001,11 +1003,25 @@ static class Program
         }
 
         int before = Count();
-        Explorer.Launch(exe, file == "" ? "" : CommandLine.Quote(file), Path.GetDirectoryName(exe)!);
+        if (exe.StartsWith("shell:")) Explorer.Launch("explorer.exe", exe, Work);
+        else Explorer.Launch(exe, file == "" ? "" : CommandLine.Quote(file), Path.GetDirectoryName(exe)!);
         await Until(() => Biggest() != 0, 45000);
         var w = await Settle(60000);
         if (w == 0) { Look(name + " did not open"); Check("it opened", false); return; }
         Check("nothing is on the list while it starts", Count() == before, Count() == before ? null : Show(Last()));
+
+        // Questions of the first start: Enter, and if that isn't an answer, the X
+        for (int i = 0; i < 8 && w != 0 && (!IsWindowEnabled(w) || !System.Text.RegularExpressions.Regex.IsMatch(Win32.Title(w), mainTitle)); i++)
+        {
+            uint process = Win32.ProcessOf(w);
+            var question = IsWindowEnabled(w) ? w : FindWindow(h => h != w && Win32.ProcessOf(h) == process && IsWindowEnabled(h) && Size(h) > 10000);
+            Console.WriteLine($"   answering \"{Win32.Title(question)}\"");
+            Win32.SetForegroundWindow(question);
+            await Task.Delay(300);
+            if (i % 2 == 0 && Win32.GetForegroundWindow() == question) Win32.PressKeys(0x0D); else CloseWindow(question);
+            w = await Settle(30000);
+        }
+        if (w == 0) { Look(name + " asked and left"); Check("it stayed open", false); return; }
 
         if (Placement.Read(w) is { Maximized: false })
         {
@@ -1025,7 +1041,7 @@ static class Program
         await Until(() => Count() > before, 5000);
         await Task.Delay(1500);
         Check("closing it adds one thing to the list", Count() == before + 1, $"{Count() - before}: {Show(Last())}");
-        if (shown) Check("with its file", string.Equals(Last()?.Document, file, StringComparison.OrdinalIgnoreCase), Last()?.Document ?? "none");
+        if (shown) Check("with its file", await Until(() => string.Equals(Last()?.Document, file, StringComparison.OrdinalIgnoreCase)), Last()?.Document ?? "none");
         if (Count() == before) return;
 
         var rest = Real();
@@ -1041,6 +1057,8 @@ static class Program
         Check("to the same place", await Until(() => Placement.Read(w) == place, 3000), $"{Placement.Read(w)} instead of {place}");
         Check("and only once", Real().Except(rest).Count() == 1, string.Join(" | ", Real().Except(rest).Select(h => Win32.Title(h))));
     }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool IsWindowEnabled(IntPtr h);
 
     /// <summary>Everything that was started since then and isn't part of Windows.</summary>
     static void KillSince(DateTime since)
