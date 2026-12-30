@@ -3,8 +3,6 @@ name: Popular programs
 # Installs programs that many people have, closes them and brings them back. Slow and dependent on others, so only by hand.
 on:
   workflow_dispatch:
-  push:
-    branches: [try-programs]
 
 permissions:
   contents: read
@@ -17,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [Tools, Media, Pictures, Documents, Talking]
+        group: [Tools, Media, Pictures, Documents, Talking, Steam]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v6

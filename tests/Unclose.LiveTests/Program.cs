@@ -1006,7 +1006,12 @@ static class Program
         if (exe.StartsWith("shell:")) Explorer.Launch("explorer.exe", exe, Work);
         else Explorer.Launch(exe, file == "" ? "" : CommandLine.Quote(file), Path.GetDirectoryName(exe)!);
         await Until(() => Biggest() != 0, 45000);
+        // "~" stands before the title when nothing asks, the main window just takes its time
+        bool slow = mainTitle.StartsWith('~');
+        mainTitle = mainTitle.TrimStart('~');
+        if (slow) await Until(() => System.Text.RegularExpressions.Regex.IsMatch(Win32.Title(Biggest()), mainTitle), 300000);
         var w = await Settle(60000);
+        if (slow && !System.Text.RegularExpressions.Regex.IsMatch(Win32.Title(w), mainTitle)) { Look(name + " did not get ready"); Check("it got ready", false, Win32.Title(w)); return; }
         if (w == 0) { Look(name + " did not open"); Check("it opened", false); return; }
         Check("nothing is on the list while it starts", Count() == before, Count() == before ? null : Show(Last()));
 
@@ -1048,7 +1053,7 @@ static class Program
         IntPtr Back() => Real().Where(h => !rest.Contains(h)).OrderByDescending(Size).FirstOrDefault();
         await Until(IsHeld, 3000);
         if (!Press()) return;
-        if (!await Until(() => Back() != 0, 45000)) { Look(name + " did not come back"); Check("it comes back", false, title); return; }
+        if (!await Until(() => slow ? System.Text.RegularExpressions.Regex.IsMatch(Win32.Title(Back()), mainTitle) : Back() != 0, 90000)) { Look(name + " did not come back"); Check("it comes back", false, title); return; }
         await Settle(40000);
         w = Back() is var b && b != 0 ? b : Biggest();
         Look(name + " 2 back");

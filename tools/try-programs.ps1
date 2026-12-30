@@ -4,7 +4,7 @@ param([Parameter(Mandatory)][string]$Exe, [Parameter(Mandatory)][string]$Group, 
 if (-not $env:CI) { throw 'This is for the computers that GitHub tests on: it installs programs and closes them all.' }
 $ErrorActionPreference = 'Stop'
 
-# name | Chocolatey package | where it is, or else its name in the Start menu | file to open with it | title of the main window, if questions come first
+# name | Chocolatey package | where it is, or else its name in the Start menu | file to open with it | title of the main window, if questions come first ("~": if it is slow)
 $programs = @{
     Tools = @'
 Notepad++ | notepadplusplus | C:\Program Files\Notepad++\notepad++.exe | note.txt
@@ -27,7 +27,7 @@ OBS Studio | obs-studio.install | C:\Program Files\obs-studio\bin\64bit\obs64.ex
 HandBrake | handbrake.install | C:\Program Files\HandBrake\HandBrake.exe | | ^HandBrake
 '@
     Pictures = @'
-GIMP | gimp | C:\Program Files\GIMP*\bin\gimp-?.exe | picture.png | GIMP$
+GIMP | gimp | C:\Program Files\GIMP*\bin\gimp-?.exe | picture.png | ~GIMP$
 Inkscape | inkscape | C:\Program Files\Inkscape\bin\inkscape.exe | drawing.svg
 Krita | krita | C:\Program Files\Krita (x64)\bin\krita.exe | picture.png
 Paint.NET | paint.net | C:\Program Files\paint.net\paintdotnet.exe | picture.png
@@ -39,7 +39,7 @@ SumatraPDF | sumatrapdf.install | C:\Program Files\SumatraPDF\SumatraPDF.exe | p
 Adobe Reader | adobereader | C:\Program Files*\Adobe\Acrobat*\Acrobat\Acrobat.exe | paper.pdf
 Thunderbird | thunderbird | C:\Program Files\Mozilla Thunderbird\thunderbird.exe |
 Obsidian | obsidian | %LOCALAPPDATA%\Programs\Obsidian\Obsidian.exe |
-calibre | calibre | C:\Program Files\Calibre2\calibre.exe | | Library
+calibre | calibre | C:\Program Files\Calibre2\calibre.exe | | ^calibre \W
 Zotero | zotero | C:\Program Files*\Zotero\zotero.exe |
 '@
     Talking = @'
@@ -49,10 +49,12 @@ Signal | signal | %LOCALAPPDATA%\Programs\signal-desktop\Signal.exe |
 Slack | slack | %LOCALAPPDATA%\slack\slack.exe | |
 Zoom | zoom | C:\Program Files*\Zoom\bin\Zoom.exe |
 qBittorrent | qbittorrent | C:\Program Files\qBittorrent\qbittorrent.exe | | ^qBittorrent
-Steam | steam-client | C:\Program Files (x86)\Steam\steam.exe | | Sign in
 Bitwarden | bitwarden | C:\Program Files\Bitwarden\Bitwarden.exe |
 GitHub Desktop | github-desktop | %LOCALAPPDATA%\GitHubDesktop\GitHubDesktop.exe |
 Postman | postman | %LOCALAPPDATA%\Postman\Postman.exe |
+'@
+    Steam = @'
+Steam | steam-client | C:\Program Files (x86)\Steam\steam.exe | | ~Sign in
 '@
 }
 
@@ -106,7 +108,7 @@ foreach ($line in $list) {
     try { if ($program -like 'shell:*') { explorer.exe $program } else { Start-Process $program -WorkingDirectory (Split-Path $program) } } catch { Write-Host $_ }
     Start-Sleep 3
 }
-Start-Sleep $(if ($Group -eq 'Talking') { 100 } else { 30 }) # Steam first fetches the rest of itself
+Start-Sleep $(if ($Group -eq 'Steam') { 180 } else { 30 }) # Steam first fetches the rest of itself
 Get-Process | Where-Object { $_.StartTime -gt $before -and $_.Path -and $_.Path -notlike "$env:windir\*" } | Stop-Process -Force -ErrorAction SilentlyContinue
 Start-Sleep 3
 

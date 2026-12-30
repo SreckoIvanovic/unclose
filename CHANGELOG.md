@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- LibreOffice comes back. Before, Windows asked what to open "this .bin file" with.
+- Steam comes back.
+- A window that another program moved while it was behind others, such as FancyZones, comes back to its new place.
+
 ## 1.0.1
 
 - When the last thing closed in Chrome, Edge or Brave was a single tab, it came back in a small window without an address bar. It now
