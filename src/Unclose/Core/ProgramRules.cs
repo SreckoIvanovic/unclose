@@ -21,6 +21,9 @@ public static class ProgramRules
         "java", "javaw", "python", "pythonw", "py", "pyw", "node", "deno", "bun", "dotnet", "wscript", "cscript", "mshta", "ruby", "perl", "php",
         "electron", "AutoHotkey", "AutoHotkey32", "AutoHotkey64", "nw");
 
+    // The windows of these belong to a helper that does nothing on its own. The program that starts it is in one of the folders above.
+    private static readonly Dictionary<string, string> StartedBy = new(StringComparer.OrdinalIgnoreCase) { ["steamwebhelper"] = "steam.exe" };
+
     /// <summary>Programs with their own Ctrl+Shift+T.</summary>
     public static readonly IReadOnlyList<string> OwnShortcut =
     [
@@ -36,6 +39,25 @@ public static class ProgramRules
         catch (ArgumentException) { return ""; }
     }
 
+    /// <summary>
+    /// The file that opens a program again. Usually the one its window belongs to, but the windows of LibreOffice belong to soffice.bin,
+    /// and Windows would only ask what to open such a file with. The program to start is soffice.exe, right next to it.
+    /// </summary>
+    public static string? StarterOf(string? exePath, Func<string, bool> exists)
+    {
+        string name = NameOf(exePath);
+        if (name.Length == 0) return exePath;
+        if (StartedBy.TryGetValue(name, out var starter))
+        {
+            for (var folder = Path.GetDirectoryName(exePath); folder != null; folder = Path.GetDirectoryName(folder))
+                if (Path.Combine(folder, starter) is var file && exists(file)) return file;
+        }
+        else if (!CanStart(exePath!) && Path.ChangeExtension(exePath, ".exe") is { } sibling && exists(sibling)) return sibling;
+        return exePath;
+    }
+
+    private static bool CanStart(string exePath) => Path.GetExtension(exePath).ToLowerInvariant() is ".exe" or ".com" or ".scr";
+
     public static bool IsChromium(string? exePath) => Chromium.Contains(NameOf(exePath));
     public static bool IsBrowser(string? exePath) => IsChromium(exePath) || Browsers.Contains(NameOf(exePath));
 
@@ -44,6 +66,7 @@ public static class ProgramRules
     {
         string name = NameOf(exePath);
         if (name.Length == 0) return "unknown program";
+        if (!CanStart(exePath!)) return "not a file that starts a program";
         if (NeverReopen.Contains(name)) return "part of Windows";
         if (ScriptHosts.Contains(name)) return "belongs to a script";
         if (IsInstaller(name)) return "installer";

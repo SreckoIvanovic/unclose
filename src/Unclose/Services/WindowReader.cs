@@ -43,7 +43,7 @@ public static class WindowReader
             {
                 var sb = new StringBuilder(2048);
                 int n = sb.Capacity;
-                if (Win32.QueryFullProcessImageName(process, 0, sb, ref n)) exe = sb.ToString();
+                if (Win32.QueryFullProcessImageName(process, 0, sb, ref n)) exe = ProgramRules.StarterOf(sb.ToString(), File.Exists);
                 line = CommandLineOf(process);
                 appId = AppIdOf(process);
                 admin = IsAsAdministrator(process);

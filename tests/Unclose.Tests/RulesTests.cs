@@ -72,6 +72,20 @@ public sealed class CloseRulesTests
 public sealed class ProgramRulesTests
 {
     [Theory]
+    [InlineData(@"C:\Program Files\LibreOffice\program\soffice.bin", @"C:\Program Files\LibreOffice\program\soffice.exe")]
+    [InlineData(@"C:\Steam\bin\cef\cef.win64\steamwebhelper.exe", @"C:\Steam\steam.exe")]
+    [InlineData(@"C:\Other\steamwebhelper.exe", @"C:\Other\steamwebhelper.exe")] // nothing above it
+    [InlineData(@"C:\Tools\viewer.bin", @"C:\Tools\viewer.bin")] // nothing next to it
+    [InlineData(@"C:\Tools\viewer.exe", @"C:\Tools\viewer.exe")]
+    [InlineData("", "")]
+    [InlineData(null, null)]
+    public void The_file_that_starts_a_program(string? windowOf, string? starter) => Assert.Equal(starter, ProgramRules.StarterOf(windowOf,
+        f => f is @"C:\Program Files\LibreOffice\program\soffice.exe" or @"C:\Steam\steam.exe"));
+
+    [Fact]
+    public void Windows_would_ask_what_to_open_it_with() => Assert.NotNull(ProgramRules.WhyNotReopen(@"C:\Tools\viewer.bin"));
+
+    [Theory]
     [InlineData(@"C:\Windows\System32\msiexec.exe")]
     [InlineData(@"C:\Downloads\vlc-setup.exe")]
     [InlineData(@"C:\Downloads\Setup_1.2.exe")]
