@@ -97,6 +97,7 @@ static class Program
                     "looks" => Looks(),
                     "together" => Together(),
                     "start" => StartWithWindows(),
+                    "popular" => Popular(),
                     "word" => Office("Word.Application", "WINWORD", ".docx", "OpusApp"),
                     "excel" => Office("Excel.Application", "EXCEL", ".xlsx", "XLMAIN"),
                     "powerpoint" => Office("PowerPoint.Application", "POWERPNT", ".pptx", "PPTFrameClass"),
@@ -916,6 +917,107 @@ static class Program
         await Task.Delay(1500);
         if (back != 0) CloseWindow(back);
         await Task.Delay(700);
+    }
+
+    /// <summary>
+    /// Programs that many people have, listed by tools/try-programs.ps1: each is opened, closed and brought back.
+    /// Only on the computers that GitHub tests on, because it closes whatever turns up.
+    /// </summary>
+    static async Task Popular()
+    {
+        if (!OnGitHub) { Console.WriteLine("   skipped: only on GitHub"); return; }
+        foreach (var line in File.ReadAllLines(Environment.GetEnvironmentVariable("UNCLOSE_PROGRAMS")!))
+        {
+            var parts = line.Split('\t');
+            await Settled();
+            var since = DateTime.Now;
+            int failed = _failed;
+            try { await Popular(parts[0], parts[1], parts[2]); }
+            catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { Check(parts[0], false, ex.Message); }
+            Console.WriteLine($"RESULT\t{parts[0]}\t{(_failed == failed ? "good" : "BAD")}");
+            await Task.Delay(500);
+            KillSince(since);
+            await Task.Delay(1500);
+        }
+    }
+
+    static async Task Popular(string name, string exe, string file)
+    {
+        Console.WriteLine($"-- {name}{(file == "" ? "" : " with " + Path.GetFileName(file))}");
+        List<IntPtr> Real()
+        {
+            var found = new List<IntPtr>();
+            Win32.EnumWindows((h, _) => { if (WindowFilter.WhyNot(WindowReader.Facts(h)) == null && !IsOurs(h)) found.Add(h); return true; }, 0);
+            return found;
+        }
+        var old = Real();
+        long Size(IntPtr h) => Win32.GetWindowRect(h, out var r) ? (long)(r.Right - r.Left) * (r.Bottom - r.Top) : 0;
+        IntPtr Biggest() => Real().Except(old).OrderByDescending(Size).FirstOrDefault();
+        async Task<IntPtr> Settle(int ms) // until the biggest window has stayed the same for four seconds
+        {
+            var s = Stopwatch.StartNew();
+            (IntPtr Window, string Title) last = default;
+            for (int quiet = 0; quiet < 20 && s.ElapsedMilliseconds < ms; quiet++)
+            {
+                await Task.Delay(200);
+                var now = Biggest();
+                if (now == 0 || (now, Win32.Title(now)) != last) (last, quiet) = ((now, Win32.Title(now)), 0);
+            }
+            return last.Window;
+        }
+
+        int before = Count();
+        Explorer.Launch(exe, file == "" ? "" : CommandLine.Quote(file), Path.GetDirectoryName(exe)!);
+        await Until(() => Biggest() != 0, 45000);
+        var w = await Settle(60000);
+        if (w == 0) { Look(name + " did not open"); Check("it opened", false); return; }
+        Check("nothing is on the list while it starts", Count() == before, Count() == before ? null : Show(Last()));
+
+        if (Placement.Read(w) is { Maximized: false })
+        {
+            Win32.GetWindowRect(w, out var r);
+            Win32.SetWindowPos(w, 0, r.Left + 30, r.Top + 20, 0, 0, Win32.SWP_NOZORDER | Win32.SWP_NOSIZE);
+            await Task.Delay(2500);
+        }
+        string title = Win32.Title(w);
+        var place = Placement.Read(w);
+        bool shown = file != "" && title.Contains(Path.GetFileNameWithoutExtension(file), StringComparison.OrdinalIgnoreCase);
+        Console.WriteLine($"   {Who(w)}: \"{title}\", {place}, {Real().Except(old).Count()} windows");
+        Look(name + " 1 open");
+
+        before = Count();
+        CloseWindow(w);
+        if (!await Until(() => !Win32.IsWindowVisible(w), 10000)) { Look(name + " did not close"); Check("it closed", false); return; }
+        await Until(() => Count() > before, 5000);
+        await Task.Delay(1500);
+        Check("closing it adds one thing to the list", Count() == before + 1, $"{Count() - before}: {Show(Last())}");
+        if (shown) Check("with its file", string.Equals(Last()?.Document, file, StringComparison.OrdinalIgnoreCase), Last()?.Document ?? "none");
+        if (Count() == before) return;
+
+        var rest = Real();
+        IntPtr Back() => Real().Where(h => !rest.Contains(h)).OrderByDescending(Size).FirstOrDefault();
+        await Until(IsHeld, 3000);
+        if (!Press()) return;
+        if (!await Until(() => Back() != 0, 45000)) { Look(name + " did not come back"); Check("it comes back", false, title); return; }
+        await Settle(40000);
+        w = Back() is var b && b != 0 ? b : Biggest();
+        Look(name + " 2 back");
+        Check("it comes back", w != 0, Win32.Title(w));
+        if (shown) Check("with the file in it", Win32.Title(w).Contains(Path.GetFileNameWithoutExtension(file), StringComparison.OrdinalIgnoreCase), Win32.Title(w));
+        Check("to the same place", await Until(() => Placement.Read(w) == place, 3000), $"{Placement.Read(w)} instead of {place}");
+        Check("and only once", Real().Except(rest).Count() == 1, string.Join(" | ", Real().Except(rest).Select(h => Win32.Title(h))));
+    }
+
+    /// <summary>Everything that was started since then and isn't part of Windows.</summary>
+    static void KillSince(DateTime since)
+    {
+        string windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+        foreach (var p in Process.GetProcesses())
+            try
+            {
+                if (p.Id != _app.Id && p.Id != Environment.ProcessId && p.StartTime > since && p.MainModule?.FileName is { } path && !path.StartsWith(windows, StringComparison.OrdinalIgnoreCase)) p.Kill();
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { }
     }
 
     /// <summary>

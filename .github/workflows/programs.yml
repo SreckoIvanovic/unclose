@@ -1,0 +1,40 @@
+name: Popular programs
+
+# Installs programs that many people have, closes them and brings them back. Slow and dependent on others, so only by hand.
+on:
+  workflow_dispatch:
+  push:
+    branches: [try-programs]
+
+permissions:
+  contents: read
+
+jobs:
+  programs:
+    name: ${{ matrix.group }}
+    runs-on: windows-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [Tools, Media, Pictures, Documents, Talking]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - name: Build Unclose.exe
+        run: dotnet publish src/Unclose -c Release -r win-x64 -o publish
+      - name: Build the live tests
+        run: dotnet build tests/Unclose.LiveTests -c Release
+      - name: Try the programs
+        shell: powershell # the one that comes with Windows
+        run: ./tools/try-programs.ps1 -Exe publish/Unclose.exe -Group ${{ matrix.group }} -Pictures pictures
+      - name: Keep pictures of the screen
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.group }}
+          path: pictures
+          if-no-files-found: ignore
+          retention-days: 7
