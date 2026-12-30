@@ -54,11 +54,15 @@ public sealed class CloseRulesTests
     {
         Assert.NotNull(CloseRules.WhyNot(Closed with { Lifetime = TimeSpan.FromSeconds(1) }));
         Assert.NotNull(CloseRules.WhyNot(Closed with { Lifetime = TimeSpan.FromSeconds(8), GaveWayToAnother = true }));
+        Assert.NotNull(CloseRules.WhyNot(Closed with { Lifetime = TimeSpan.FromSeconds(40), GaveWayToAnother = true, NoCloseButton = true }));
     }
 
     [Fact]
     public void An_old_window_is_kept_even_if_another_just_opened() =>
         Assert.Null(CloseRules.WhyNot(Closed with { GaveWayToAnother = true }));
+
+    [Fact]
+    public void A_window_without_an_X_is_kept_when_no_other_follows() => Assert.Null(CloseRules.WhyNot(Closed with { NoCloseButton = true }));
 
     [Fact]
     public void Nothing_is_kept_while_shutting_down_or_paused()

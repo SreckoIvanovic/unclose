@@ -28,6 +28,7 @@ public sealed class WindowWatcher : IDisposable
         public required uint Process { get; init; }
         public required string Class { get; init; }
         public required DateTime Since { get; init; }
+        public bool NoCloseButton { get; init; }
         public required ProgramInfo Program { get; set; }
         public string Title = "";
         public string? Document;
@@ -234,6 +235,7 @@ public sealed class WindowWatcher : IDisposable
         {
             Window = h, Process = Win32.ProcessOf(h), Class = facts.ClassName, Since = now, LastUsed = now,
             Program = WindowReader.Program(h, facts.ClassName),
+            NoCloseButton = ((long)Win32.GetWindowLongPtr(h, Win32.GWL_STYLE) & Win32.WS_SYSMENU) == 0,
         };
         _windows[h] = w;
         Measure(w);
@@ -375,6 +377,7 @@ public sealed class WindowWatcher : IDisposable
             MovedToOtherDesktop = otherDesktop,
             GaveWayToAnother = x.Part == Part.Window && !w.IsExplorer && _windows.Values.Any(o => o != w && !o.Leaving && SameProgram(o, w)
                 && o.Since >= x.At.AddSeconds(-2) && Win32.IsWindow(o.Window)),
+            NoCloseButton = w.NoCloseButton,
             WindowsIsShuttingDown = options.ShuttingDown || Win32.GetSystemMetrics(Win32.SM_SHUTTINGDOWN) != 0,
             Paused = options.Paused,
             Excluded = ProgramRules.Matches(options.Excluded, w.Program.ExePath) || ProgramRules.Matches(options.Excluded, w.Program.Name),

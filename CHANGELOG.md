@@ -4,6 +4,7 @@
 
 - LibreOffice comes back. Before, Windows asked what to open "this .bin file" with.
 - Steam comes back.
+- The start picture of a slow program, such as GIMP, no longer ends up on the list.
 - A window that another program moved while it was behind others, such as FancyZones, comes back to its new place.
 
 ## 1.0.1
