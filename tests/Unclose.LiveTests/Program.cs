@@ -87,6 +87,7 @@ static class Program
                     "handover" => Handover(),
                     "desktops" => Desktops(),
                     "store-back" => StoreBack(),
+                    "two-store" => TwoStoreApps(),
                     "administrator" => Administrator(),
                     "console" => ConsoleProgram(),
                     "browser" => Browser("chrome", @"Google\Chrome\Application\chrome.exe"),
@@ -749,6 +750,39 @@ static class Program
         await Task.Delay(1700);
         CloseWindow(Calculator());
         await Task.Delay(600);
+    }
+
+    /// <summary>The windows of all Store apps belong to one process, so two at once must not be taken for each other.</summary>
+    static async Task TwoStoreApps()
+    {
+        const string calculator = "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App", clock = "Microsoft.WindowsAlarms_8wekyb3d8bbwe!App";
+        IntPtr Of(string app) => FindWindow(h => WindowFilter.WhyNot(WindowReader.Facts(h)) == null && WindowReader.Program(h, Win32.ClassName(h)).AppId == app);
+        if (Of(calculator) != 0 || Of(clock) != 0) { Console.WriteLine("   skipped: Calculator or Clock is already open"); return; }
+        foreach (var app in new[] { calculator, clock }) Explorer.Launch("explorer.exe", @"shell:AppsFolder\" + app, Work);
+        if (!await Until(() => Of(calculator) != 0 && Of(clock) != 0, 20000)) { Check("both apps opened", false); return; }
+        await Task.Delay(2500);
+        Win32.SetWindowPos(Of(calculator), 0, 120, 90, 0, 0, Win32.SWP_NOSIZE | Win32.SWP_NOZORDER);
+        Win32.SetWindowPos(Of(clock), 0, 420, 160, 0, 0, Win32.SWP_NOSIZE | Win32.SWP_NOZORDER);
+        await Task.Delay(2500);
+        var places = new Dictionary<string, WindowPlace?> { [calculator] = Placement.Read(Of(calculator)), [clock] = Placement.Read(Of(clock)) };
+        Console.WriteLine($"   windows: {Win32.ClassName(Of(calculator))}, {Win32.ClassName(Of(clock))}");
+        int before = Count();
+        CloseWindow(Of(calculator));
+        Check("only the closed one is on the list", await Until(() => Count() == before + 1 && Last()?.AppId == calculator) && Of(clock) != 0, Show(Last()));
+        CloseWindow(Of(clock));
+        Check("then the other one", await Until(() => Count() == before + 2 && Last()?.AppId == clock), Show(Last()));
+        foreach (var app in new[] { clock, calculator })
+        {
+            await Task.Delay(1000);
+            if (!Press()) return;
+            string name = app == clock ? "Clock" : "Calculator";
+            Check(name + " comes back", await Until(() => Of(app) != 0, 12000));
+            Check("to its own place", await Until(() => Placement.Read(Of(app)) == places[app], 5000), $"{Placement.Read(Of(app))?.Bounds} instead of {places[app]?.Bounds}");
+            Check("and the other one stays as it was", app == clock ? Of(calculator) == 0 : Placement.Read(Of(clock)) == places[clock]);
+        }
+        await Task.Delay(1700);
+        CloseWindow(Of(clock)); CloseWindow(Of(calculator));
+        await Task.Delay(800);
     }
 
     /// <summary>Chrome with an empty profile of its own. The person's Chrome has another data folder and is never touched.</summary>

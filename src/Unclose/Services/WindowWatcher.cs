@@ -204,9 +204,11 @@ public sealed class WindowWatcher : IDisposable
 
     private void Tick()
     {
+        // All of them, not only the one in front: other programs, such as FancyZones, also move windows that are behind
+        foreach (var known in _windows.Values)
+            if (!known.Leaving) Measure(known);
         if (!_windows.TryGetValue(_foreground, out var w) || w.Leaving) return;
         w.LastUsed = DateTime.UtcNow;
-        Measure(w);
         if (w.IsExplorer) RefreshExplorer();
     }
 
